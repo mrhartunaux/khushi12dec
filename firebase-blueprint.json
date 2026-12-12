@@ -1,0 +1,45 @@
+{
+  "entities": {
+    "KeepsakeState": {
+      "title": "KeepsakeState",
+      "description": "Shared commemorative letter signature and reply note for Khushi and December 12, 2026.",
+      "type": "object",
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "description": "Whether Khushi has signed and sealed the letter."
+        },
+        "acceptedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Formatted date label when the letter was signed."
+        },
+        "replyNote": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional short P.S. note written back by Khushi."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated user ID of the last person to update the keepsake."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["accepted", "acceptedAt", "replyNote", "updatedByUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/keepsakes/{keepsakeId}": {
+      "schema": {
+        "$ref": "#/entities/KeepsakeState"
+      },
+      "description": "Stores the shared keepsake document (khushi-12-dec-2026) synced across devices."
+    }
+  }
+}
