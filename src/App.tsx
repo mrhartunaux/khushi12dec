@@ -5,7 +5,13 @@
 
 import { useEffect, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
-import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  type User,
+} from 'firebase/auth';
 import {
   doc,
   onSnapshot,
@@ -30,6 +36,31 @@ import {
 
 const ACCEPT_KEY = 'khushi_letter_accepted_2026';
 const REPLY_KEY = 'khushi_letter_reply_2026';
+
+function formatAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  if (code === 'auth/unauthorized-domain') {
+    return `Add "${host}" to Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Enable Google provider in Firebase Console → Authentication → Sign-in method.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Sign-in popup was closed before completing.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error during Google sign-in. Please check your connection.';
+  }
+  if (code) {
+    return `Google sign-in failed (${code}).`;
+  }
+  return 'Could not complete Google sign-in on this browser.';
+}
 
 export default function App() {
   const [isOpen, setIsOpen] = useState(false);
@@ -57,8 +88,12 @@ export default function App() {
     }
   });
 
-  // Subscribe to Firebase Auth state
+  // Subscribe to Firebase Auth state & handle any redirect fallback result
   useEffect(() => {
+    void getRedirectResult(auth).catch((error) => {
+      setSyncError(formatAuthError(error));
+    });
+
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -91,6 +126,7 @@ export default function App() {
         }
       },
       (error) => {
+        setSyncError('Unable to read synced keepsake right now.');
         handleFirestoreError(error, OperationType.GET, keepsakePath);
       },
     );
@@ -136,8 +172,21 @@ export default function App() {
     try {
       const result = await signInWithPopup(auth, googleProvider);
       return result.user;
-    } catch {
-      setSyncError('Sign-in was cancelled — saved only on this browser for now.');
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return null;
+        } catch (redirectError) {
+          setSyncError(formatAuthError(redirectError));
+          return null;
+        }
+      }
+      setSyncError(formatAuthError(error));
       return null;
     }
   }
@@ -183,6 +232,7 @@ export default function App() {
         });
       }
     } catch (error) {
+      setSyncError('Signed locally, but cloud sync failed. Please try again.');
       handleFirestoreError(error, OperationType.WRITE, keepsakePath);
     } finally {
       setIsSyncing(false);
@@ -218,6 +268,7 @@ export default function App() {
         });
       }
     } catch (error) {
+      setSyncError('Note saved locally, but cloud sync failed. Please try again.');
       handleFirestoreError(error, OperationType.WRITE, keepsakePath);
     } finally {
       setIsSyncing(false);
