@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
@@ -47,14 +47,35 @@ const REPLY_KEY = 'khushi_letter_reply_2026';
 const UNLOCK_KEY = 'khushi_secret_unlocked_2026';
 const ROLE_KEY = 'khushi_active_role_2026';
 
+function formatMessageTime(date: Date): string {
+  const now = new Date();
+  const isToday =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+
+  const timePart = date.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  if (isToday) {
+    return `Today, ${timePart}`;
+  }
+
+  const datePart = date.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+  });
+  return `${datePart}, ${timePart}`;
+}
+
 function formatShortTime(ts: unknown): string {
   if (ts instanceof Timestamp) {
-    return ts.toDate().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-    });
+    return formatMessageTime(ts.toDate());
   }
-  return 'Just now';
+  return formatMessageTime(new Date());
 }
 
 function getTimestampMillis(ts: unknown): number {
@@ -106,6 +127,7 @@ export default function App() {
   });
 
   const [notes, setNotes] = useState<LoveNoteItem[]>([]);
+  const allSortedNoteIdsRef = useRef<string[]>([]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -215,7 +237,7 @@ export default function App() {
     const unsubNotes = onSnapshot(
       notesQuery,
       (snapshot) => {
-        const mapped = snapshot.docs
+        const sorted = snapshot.docs
           .map((d) => {
             const data = d.data();
             return {
@@ -226,9 +248,12 @@ export default function App() {
               sortMs: getTimestampMillis(data.createdAt),
             };
           })
-          .sort((a, b) => b.sortMs - a.sortMs)
-          .map(({ sortMs: _omit, ...rest }) => rest);
-        setNotes(mapped);
+          .sort((a, b) => b.sortMs - a.sortMs);
+
+        allSortedNoteIdsRef.current = sorted.map((item) => item.id);
+
+        // Always keep only the latest 15 chats visible
+        setNotes(sorted.slice(0, 15).map(({ sortMs: _omit, ...rest }) => rest));
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, notesPath);
@@ -367,17 +392,28 @@ export default function App() {
     try {
       const uid = await ensureRoomReady();
       if (!uid) {
-        setNotes((prev) => [
-          {
-            id: `local-${Date.now()}`,
-            authorRole: activeRole,
-            text: bounded,
-            createdAtLabel: 'Just now',
-          },
-          ...prev,
-        ]);
+        setNotes((prev) =>
+          [
+            {
+              id: `local-${Date.now()}`,
+              authorRole: activeRole,
+              text: bounded,
+              createdAtLabel: formatMessageTime(new Date()),
+            },
+            ...prev,
+          ].slice(0, 15),
+        );
         return;
       }
+
+      // Delete any older messages beyond the 14 newest so adding 1 leaves max 15 in Firestore
+      const idsToDelete = allSortedNoteIdsRef.current.slice(14);
+      if (idsToDelete.length > 0) {
+        void Promise.allSettled(
+          idsToDelete.map((oldId) => deleteDoc(doc(db, 'rooms', SECRET_ROOM_ID, 'notes', oldId))),
+        );
+      }
+
       await addDoc(collection(db, 'rooms', SECRET_ROOM_ID, 'notes'), {
         authorRole: activeRole,
         text: bounded,

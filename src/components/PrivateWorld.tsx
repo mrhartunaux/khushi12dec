@@ -3,7 +3,96 @@ import { motion } from 'motion/react';
 import { Lock, Music, Send, Trash2, Unlock, VolumeX } from 'lucide-react';
 import { LanternSkyAnimation } from './LanternSkyAnimation';
 import { CoupleDanceScene } from './CoupleDanceScene';
-import { startDanceMelody } from '../utils/soundChime';
+import {
+  LoveActionCard,
+  detectLoveActionKind,
+  type LoveActionKind,
+} from './LoveActionCard';
+import { playCelebrationChime, startDanceMelody } from '../utils/soundChime';
+
+interface QuickLoveOption {
+  id: LoveActionKind;
+  label: string;
+  khushiLines: string[];
+  harshitLines: string[];
+}
+
+const QUICK_LOVE_OPTIONS: QuickLoveOption[] = [
+  {
+    id: 'miss',
+    label: 'Miss You 🥺',
+    khushiLines: [
+      "I'm missing you so much Harshit 🥺💔 jaldi se mere paas aa jao na...",
+      'Harshit bohot zyada yaad aa rahi hai tumhari 🥺🥹 kuch bhi acha nahi lag raha...',
+      'Missing my favorite human Harshit right now 🥺💌 tum bin sab suna lagta hai...',
+    ],
+    harshitLines: [
+      "I'm missing you so much Khushi 🥺💖 meri jaan tumhare bina ek pal lamba lagta hai...",
+      'Khushi bohot yaad aa rahi ho yaar 🥺🥹 kaash abhi tumhe dekh paata...',
+      'Missing my sweetest Khushi endlessly 🥺💌 jaldi baatein karo mujhse...',
+    ],
+  },
+  {
+    id: 'love',
+    label: 'Love You ❤️',
+    khushiLines: [
+      'I love you so much Harshit ❤️✨ meri poori duniya sirf tum ho...',
+      'Harshit I love you endlessly ❤️🥹 har roz aur zyada pyaar hota hai tumse...',
+    ],
+    harshitLines: [
+      'I love you endlessly Khushi ❤️🌹 har janam mein sirf tum chahiye...',
+      "Khushi I love you more than words can ever hold ❤️🥹 you're my forever...",
+    ],
+  },
+  {
+    id: 'hug',
+    label: 'Tight Hug 🫂',
+    khushiLines: [
+      'Harshit ek tight wala jhappi chahiye abhi ke abhi 🫂🥹💖',
+      'Sending a giant tight hug to my Harshit 🫂✨ pakad ke rakhna mujhe hamesha...',
+    ],
+    harshitLines: [
+      'Sending the tightest virtual jhappi to my Khushi 🫂💖 never letting go!',
+      'Aao mere gale lag jao Khushi 🫂🥹 sab thik ho jaega bas tum saath raho...',
+    ],
+  },
+  {
+    id: 'kiss',
+    label: 'Flying Kiss 😘',
+    khushiLines: [
+      'Muahhh Harshit 😘💋 ek cute sa flying kiss meri taraf se!',
+      'Catch my flying kiss Harshit 😘💖 ab smile karo jaldi!',
+    ],
+    harshitLines: [
+      'Catch a million flying kisses Khushi 😘💋✨ hamesha muskurate raho meri jaan!',
+      'Muahhh Khushi 😘💖 ek chhota sa pyaar bhara kiss sirf tumhare liye!',
+    ],
+  },
+  {
+    id: 'drama',
+    label: 'Drama / Funny 😜',
+    khushiLines: [
+      'Harshit dimaag mein 24/7 ghum rahe ho, rent kab doge? 😜💭💖',
+      'Harshit 5 min late hue toh drama shuru ho jaega 😤😜 (par pyaar fir bhi karti hu ❤️)',
+    ],
+    harshitLines: [
+      'Khushi tum itni cute kyu ho, illegal hona chahiye 😜❤️✨',
+      'Khushi agar main chup hu toh samjho tumhari hi smile yaad kar raha hu 😌💭💖',
+    ],
+  },
+  {
+    id: 'come',
+    label: 'Aaja Paas 🏃‍♀️',
+    khushiLines: [
+      'Harshit sab kaam chhod ke abhi mere paas aa jao na 🏃‍♀️💨💖',
+      'Doori khatam karo Harshit, abhi saath baith ke baatein karni hai ☕🥹',
+    ],
+    harshitLines: [
+      'Bas ek awaaz do Khushi, udke aa jaunga tumhare paas 🏃‍♂️💨💙',
+      'Kaash abhi haath pakad ke saath chal sakte Khushi 🌙🥹💖',
+    ],
+  },
+];
 
 export type PartnerRole = 'khushi' | 'partner';
 
@@ -42,6 +131,7 @@ export function PrivateWorld({
   const [unlocking, setUnlocking] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const [recentQuickId, setRecentQuickId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isUnlocked || !isMusicPlaying) return;
@@ -72,6 +162,18 @@ export function PrivateWorld({
     if (!trimmed) return;
     onAddNote(trimmed);
     setNoteDraft('');
+  }
+
+  function handleQuickLoveTap(option: QuickLoveOption) {
+    const pool = activeRole === 'khushi' ? option.khushiLines : option.harshitLines;
+    const message = pool[Math.floor(Math.random() * pool.length)];
+    onAddNote(message);
+    playCelebrationChime();
+
+    setRecentQuickId(option.id);
+    window.setTimeout(() => {
+      setRecentQuickId((prev) => (prev === option.id ? null : prev));
+    }, 1100);
   }
 
   if (!isUnlocked) {
@@ -214,7 +316,12 @@ export function PrivateWorld({
         {/* Simple, Zero-Clutter Private Replies */}
         <div className="border-t border-[#241F2B] pt-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="font-serif text-xl text-[#F6F1EB]">Leave a Little Note 💌</p>
+            <div>
+              <p className="font-serif text-xl text-[#F6F1EB]">Leave a Little Note 💌</p>
+              <p className="text-[11px] text-[#8F8694]">
+                Showing latest 15 chats with live time ✨
+              </p>
+            </div>
             <div className="inline-flex rounded-lg border border-[#292330] bg-[#0E0C12] p-1 gap-1">
               <button
                 type="button"
@@ -236,9 +343,30 @@ export function PrivateWorld({
                     : 'text-[#A49BA7] hover:text-[#F6F1EB]'
                 }`}
               >
-                Me 💙
+                Harshit 💙
               </button>
             </div>
+          </div>
+
+          {/* One-Tap Cute, Emotional & Funny Miss You / Love You Buttons */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {QUICK_LOVE_OPTIONS.map((option) => {
+              const justSent = recentQuickId === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => handleQuickLoveTap(option)}
+                  className={`min-h-[38px] rounded-lg border px-3 py-2 text-xs font-medium transition-all active:scale-[0.97] whitespace-nowrap cursor-pointer ${
+                    justSent
+                      ? 'border-[#E05A6D] bg-[#A62D3F]/30 text-[#FAF6EE]'
+                      : 'border-[#2B2333] bg-[#0E0C12] text-[#E6DCE3] hover:border-[#6A3140] hover:bg-[#19131E]'
+                  }`}
+                >
+                  {justSent ? 'Sent! 💖' : option.label}
+                </button>
+              );
+            })}
           </div>
 
           <form onSubmit={handleNoteSubmit} className="flex flex-col sm:flex-row gap-2.5">
@@ -250,7 +378,7 @@ export function PrivateWorld({
               type="text"
               value={noteDraft}
               onChange={(e) => setNoteDraft(e.target.value)}
-              placeholder={`Write something sweet as ${activeRole === 'khushi' ? 'Khushi 🌸' : 'Me 💙'}...`}
+              placeholder={`Write something sweet as ${activeRole === 'khushi' ? 'Khushi 🌸' : 'Harshit 💙'}...`}
               maxLength={240}
               className="flex-1 min-h-[44px] rounded-lg border border-[#2B2433] bg-[#0B0A0F] px-3.5 py-2.5 text-sm text-[#F6F1EB] placeholder:text-[#706776] focus:border-[#E05A6D] focus:outline-none"
             />
@@ -265,36 +393,60 @@ export function PrivateWorld({
           </form>
 
           {notes.length > 0 && (
-            <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-              {notes.map((note) => (
-                <div
-                  key={note.id}
-                  className="rounded-xl border border-[#24202B] bg-[#0E0C12] px-4 py-3 flex items-start justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex items-center gap-2 text-[11px] text-[#9C939E]">
-                      <span
-                        className={
-                          note.authorRole === 'khushi' ? 'text-[#E88A97]' : 'text-[#8FAEE8]'
-                        }
-                      >
-                        {note.authorRole === 'khushi' ? 'Khushi 🌸' : 'Me 💙'}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{note.createdAtLabel}</span>
-                    </div>
-                    <p className="mt-1 text-sm leading-relaxed text-[#F6F1EB]">{note.text}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteNote(note.id)}
-                    aria-label="Delete note"
-                    className="p-1.5 text-[#786E7D] hover:text-[#E05A6D] transition-colors cursor-pointer shrink-0"
+            <div className="space-y-3 max-h-[560px] sm:max-h-[640px] overflow-y-auto pr-1">
+              {notes.map((note, idx) => {
+                const actionKind = detectLoveActionKind(note.text);
+                if (actionKind) {
+                  return (
+                    <LoveActionCard
+                      key={note.id}
+                      id={note.id}
+                      kind={actionKind}
+                      senderRole={note.authorRole}
+                      text={note.text}
+                      timeLabel={note.createdAtLabel}
+                      isLatest={idx === 0}
+                      onDelete={() => onDeleteNote(note.id)}
+                    />
+                  );
+                }
+
+                return (
+                  <div
+                    key={note.id}
+                    className={`rounded-xl border px-4 py-3 flex items-start justify-between gap-3 ${
+                      idx === 0
+                        ? 'border-[#4A2735] bg-[#17111A]'
+                        : 'border-[#24202B] bg-[#0E0C12]'
+                    }`}
                   >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
+                    <div>
+                      <div className="flex items-center gap-2 text-[11px] text-[#A49BA7]">
+                        <span
+                          className={
+                            note.authorRole === 'khushi'
+                              ? 'font-medium text-[#E88A97]'
+                              : 'font-medium text-[#8FAEE8]'
+                          }
+                        >
+                          {note.authorRole === 'khushi' ? 'Khushi 🌸' : 'Harshit 💙'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums text-[#BFB6C2]">{note.createdAtLabel}</span>
+                      </div>
+                      <p className="mt-1 text-sm leading-relaxed text-[#F6F1EB]">{note.text}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteNote(note.id)}
+                      aria-label="Delete note"
+                      className="p-1.5 text-[#786E7D] hover:text-[#E05A6D] transition-colors cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
