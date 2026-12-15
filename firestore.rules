@@ -127,6 +127,27 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isValidParkPlayer(data, playerId) {
+      return data.keys().hasAll(['role', 'x', 'z', 'rotY', 'action', 'roomCode', 'updatedAt'])
+        && data.keys().hasOnly(['role', 'x', 'z', 'rotY', 'action', 'roomCode', 'updatedAt'])
+        && data.role is string
+        && data.role == playerId
+        && playerId in ['khushi', 'partner']
+        && data.x is number
+        && data.x >= -45
+        && data.x <= 45
+        && data.z is number
+        && data.z >= -45
+        && data.z <= 45
+        && data.rotY is number
+        && data.action is string
+        && data.action.size() <= 24
+        && data.roomCode is string
+        && data.roomCode == 'wearetogether'
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
     match /rooms/{roomId} {
       allow get: if isSignedIn()
         && isValidId(roomId)
@@ -204,6 +225,27 @@ service cloud.firestore {
           && isSecretRoom(roomId)
           && isValidId(itemId)
           && existing().roomCode == 'wearetogether';
+      }
+
+      match /players/{playerId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(playerId)
+          && playerId in ['khushi', 'partner'];
+
+        allow list: if isSignedIn()
+          && isSecretRoom(roomId)
+          && existing().roomCode == 'wearetogether';
+
+        allow create, update: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(playerId)
+          && isValidParkPlayer(incoming(), playerId)
+          && exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow delete: if false;
       }
     }
   }

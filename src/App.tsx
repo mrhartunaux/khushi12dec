@@ -29,6 +29,9 @@ import {
   type LoveNoteItem,
   type PartnerRole,
 } from './components/PrivateWorld';
+import { RainyTourPage } from './components/RainyTourPage';
+import { CandlelightDinnerPage } from './components/CandlelightDinnerPage';
+import { TourSection, type TourDestination } from './components/TourSection';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { playCelebrationChime } from './utils/soundChime';
@@ -87,6 +90,7 @@ function getTimestampMillis(ts: unknown): number {
 
 export default function App() {
   const [isOpen, setIsOpen] = useState(false);
+  const [activeTour, setActiveTour] = useState<TourDestination | null>(null);
   const [celebrationKey, setCelebrationKey] = useState(0);
 
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
@@ -448,6 +452,32 @@ export default function App() {
     }, 320);
   }
 
+  if (activeTour === 'park') {
+    return (
+      <ErrorBoundary>
+        <RainyTourPage
+          activeRole={activeRole}
+          isUnlocked={isUnlocked}
+          onChangeRole={setActiveRole}
+          onEnsureRoomReady={ensureRoomReady}
+          onBack={() => setActiveTour(null)}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  if (activeTour === 'dinner') {
+    return (
+      <ErrorBoundary>
+        <CandlelightDinnerPage
+          activeRole={activeRole}
+          onChangeRole={setActiveRole}
+          onBack={() => setActiveTour(null)}
+        />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <main className="min-h-screen bg-[#0B0A0F] bg-[radial-gradient(ellipse_at_top,#1B1520_0%,#0B0A0F_68%)] px-4 py-10 sm:px-6 sm:py-16 flex flex-col items-center justify-center">
@@ -472,6 +502,7 @@ export default function App() {
                 onAddNote={(text) => void handleAddNote(text)}
                 onDeleteNote={(id) => void handleDeleteNote(id)}
               />
+              {isUnlocked && <TourSection onSelectDestination={setActiveTour} />}
             </div>
           ) : (
             <LetterSheet

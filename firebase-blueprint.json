@@ -130,6 +130,40 @@
         }
       },
       "required": ["title", "done", "addedBy", "roomCode", "authorUid", "createdAt"]
+    },
+    "ParkPlayer": {
+      "title": "ParkPlayer",
+      "description": "Live position and emote state for Khushi or Harshit inside the 3D rainy night park.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["khushi", "partner"],
+          "maxLength": 20
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "rotY": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "roomCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "x", "z", "rotY", "action", "roomCode", "updatedAt"]
     }
   },
   "firestore": {
@@ -150,6 +184,12 @@
         "$ref": "#/entities/BucketDream"
       },
       "description": "Shared first-meet bucket list items inside the secret room."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": {
+        "$ref": "#/entities/ParkPlayer"
+      },
+      "description": "Live 3D rainy park position and emote state for Khushi and Harshit."
     }
   }
 }
