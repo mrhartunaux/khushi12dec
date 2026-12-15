@@ -1,14 +1,14 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, signInAnonymously } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
 
-export const KEEPSAKE_DOC_ID = 'khushi-12-dec-2026';
+export const SECRET_PASSCODE = 'wearetogether';
+export const SECRET_ROOM_ID = 'room-wearetogether';
 
 export enum OperationType {
   CREATE = 'create',
@@ -60,6 +60,14 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+export async function ensureAnonymousSession(): Promise<string> {
+  if (auth.currentUser) {
+    return auth.currentUser.uid;
+  }
+  const cred = await signInAnonymously(auth);
+  return cred.user.uid;
 }
 
 export async function testConnection(): Promise<void> {

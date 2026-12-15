@@ -1,45 +1,155 @@
 {
   "entities": {
-    "KeepsakeState": {
-      "title": "KeepsakeState",
-      "description": "Shared commemorative letter signature and reply note for Khushi and December 12, 2026.",
+    "RoomState": {
+      "title": "RoomState",
+      "description": "Shared secret-code room state for letter signature, P.S. note, and live moods.",
       "type": "object",
       "properties": {
-        "accepted": {
+        "roomCode": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Secret code identifier matching the shared space."
+        },
+        "letterAccepted": {
           "type": "boolean",
           "description": "Whether Khushi has signed and sealed the letter."
         },
-        "acceptedAt": {
+        "letterAcceptedAt": {
           "type": "string",
           "maxLength": 40,
           "description": "Formatted date label when the letter was signed."
         },
-        "replyNote": {
+        "letterReply": {
           "type": "string",
           "maxLength": 200,
-          "description": "Optional short P.S. note written back by Khushi."
+          "description": "Optional P.S. note on the letter."
         },
-        "updatedByUid": {
+        "khushiMood": {
           "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Authenticated user ID of the last person to update the keepsake."
+          "maxLength": 60,
+          "description": "Khushi's current live mood status."
+        },
+        "myMood": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Partner's current live mood status."
+        },
+        "lastHeartbeatBy": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Role of whoever sent the latest heartbeat tap."
         },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp of the last update."
+          "description": "Server timestamp of the last room update."
         }
       },
-      "required": ["accepted", "acceptedAt", "replyNote", "updatedByUid", "updatedAt"]
+      "required": [
+        "roomCode",
+        "letterAccepted",
+        "letterAcceptedAt",
+        "letterReply",
+        "khushiMood",
+        "myMood",
+        "lastHeartbeatBy",
+        "updatedAt"
+      ]
+    },
+    "LoveNote": {
+      "title": "LoveNote",
+      "description": "Short shared note or mini-chat message inside the private space.",
+      "type": "object",
+      "properties": {
+        "authorRole": {
+          "type": "string",
+          "enum": ["khushi", "partner"],
+          "maxLength": 20,
+          "description": "Sender identity label."
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Sweet message text."
+        },
+        "roomCode": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Secret room code verification field."
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase anonymous auth UID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when note was sent."
+        }
+      },
+      "required": ["authorRole", "text", "roomCode", "authorUid", "createdAt"]
+    },
+    "BucketDream": {
+      "title": "BucketDream",
+      "description": "Shared bucket list dream for meeting in person.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Bucket list activity description."
+        },
+        "done": {
+          "type": "boolean",
+          "description": "Whether the bucket list item is completed."
+        },
+        "addedBy": {
+          "type": "string",
+          "enum": ["khushi", "partner"],
+          "maxLength": 20,
+          "description": "Who added the dream."
+        },
+        "roomCode": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Secret room code verification field."
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase anonymous auth UID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when item was added."
+        }
+      },
+      "required": ["title", "done", "addedBy", "roomCode", "authorUid", "createdAt"]
     }
   },
   "firestore": {
-    "/keepsakes/{keepsakeId}": {
+    "/rooms/{roomId}": {
       "schema": {
-        "$ref": "#/entities/KeepsakeState"
+        "$ref": "#/entities/RoomState"
       },
-      "description": "Stores the shared keepsake document (khushi-12-dec-2026) synced across devices."
+      "description": "Secret-code gated shared room document."
+    },
+    "/rooms/{roomId}/notes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/LoveNote"
+      },
+      "description": "Shared mini-notes and sweet messages inside the secret room."
+    },
+    "/rooms/{roomId}/bucket/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/BucketDream"
+      },
+      "description": "Shared first-meet bucket list items inside the secret room."
     }
   }
 }

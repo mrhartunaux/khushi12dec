@@ -18,52 +18,193 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return request.auth != null;
     }
 
-    function isValidKeepsake(data) {
-      return data.keys().hasAll(['accepted', 'acceptedAt', 'replyNote', 'updatedByUid', 'updatedAt'])
-        && data.keys().hasOnly(['accepted', 'acceptedAt', 'replyNote', 'updatedByUid', 'updatedAt'])
-        && data.accepted is bool
-        && data.acceptedAt is string
-        && data.acceptedAt.size() <= 40
-        && data.replyNote is string
-        && data.replyNote.size() <= 200
-        && data.updatedByUid is string
-        && data.updatedByUid.size() <= 128
-        && data.updatedByUid == request.auth.uid
+    function isSecretRoom(roomId) {
+      return roomId == 'room-wearetogether';
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll([
+          'roomCode',
+          'letterAccepted',
+          'letterAcceptedAt',
+          'letterReply',
+          'khushiMood',
+          'myMood',
+          'lastHeartbeatBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode',
+          'letterAccepted',
+          'letterAcceptedAt',
+          'letterReply',
+          'khushiMood',
+          'myMood',
+          'lastHeartbeatBy',
+          'updatedAt'
+        ])
+        && data.roomCode is string
+        && data.roomCode == 'wearetogether'
+        && data.letterAccepted is bool
+        && data.letterAcceptedAt is string
+        && data.letterAcceptedAt.size() <= 40
+        && data.letterReply is string
+        && data.letterReply.size() <= 200
+        && data.khushiMood is string
+        && data.khushiMood.size() <= 60
+        && data.myMood is string
+        && data.myMood.size() <= 60
+        && data.lastHeartbeatBy is string
+        && data.lastHeartbeatBy.size() <= 20
         && data.updatedAt is timestamp
         && data.updatedAt == request.time;
     }
 
-    function isSignAction() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['accepted', 'acceptedAt', 'updatedByUid', 'updatedAt'])
-        && incoming().accepted == true;
+    function isLetterSignAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'letterAccepted',
+          'letterAcceptedAt',
+          'updatedAt'
+        ])
+        && incoming().letterAccepted == true;
     }
 
-    function isReplyAction() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['replyNote', 'updatedByUid', 'updatedAt']);
+    function isLetterReplyAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'letterReply',
+          'updatedAt'
+        ]);
     }
 
-    match /keepsakes/{keepsakeId} {
+    function isMoodAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'khushiMood',
+          'myMood',
+          'lastHeartbeatBy',
+          'updatedAt'
+        ]);
+    }
+
+    function isValidLoveNote(data) {
+      return data.keys().hasAll(['authorRole', 'text', 'roomCode', 'authorUid', 'createdAt'])
+        && data.keys().hasOnly(['authorRole', 'text', 'roomCode', 'authorUid', 'createdAt'])
+        && data.authorRole is string
+        && data.authorRole in ['khushi', 'partner']
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 240
+        && data.roomCode is string
+        && data.roomCode == 'wearetogether'
+        && data.authorUid is string
+        && data.authorUid.size() <= 128
+        && data.authorUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidBucketDreamBase(data) {
+      return data.keys().hasAll(['title', 'done', 'addedBy', 'roomCode', 'authorUid', 'createdAt'])
+        && data.keys().hasOnly(['title', 'done', 'addedBy', 'roomCode', 'authorUid', 'createdAt'])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 100
+        && data.done is bool
+        && data.addedBy is string
+        && data.addedBy in ['khushi', 'partner']
+        && data.roomCode is string
+        && data.roomCode == 'wearetogether'
+        && data.authorUid is string
+        && data.authorUid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBucketDreamCreate(data) {
+      return isValidBucketDreamBase(data)
+        && data.authorUid == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    match /rooms/{roomId} {
       allow get: if isSignedIn()
-        && isValidId(keepsakeId)
-        && keepsakeId == 'khushi-12-dec-2026';
+        && isValidId(roomId)
+        && isSecretRoom(roomId);
 
       allow list: if false;
 
       allow create: if isSignedIn()
-        && isValidId(keepsakeId)
-        && keepsakeId == 'khushi-12-dec-2026'
-        && isValidKeepsake(incoming());
+        && isValidId(roomId)
+        && isSecretRoom(roomId)
+        && isValidRoom(incoming());
 
       allow update: if isSignedIn()
-        && isValidId(keepsakeId)
-        && keepsakeId == 'khushi-12-dec-2026'
-        && isValidKeepsake(incoming())
-        && (isSignAction() || isReplyAction());
+        && isValidId(roomId)
+        && isSecretRoom(roomId)
+        && isValidRoom(incoming())
+        && (isLetterSignAction() || isLetterReplyAction() || isMoodAction());
 
       allow delete: if false;
+
+      match /notes/{noteId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(noteId);
+
+        allow list: if isSignedIn()
+          && isSecretRoom(roomId)
+          && existing().roomCode == 'wearetogether';
+
+        allow create: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(noteId)
+          && isValidLoveNote(incoming())
+          && exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow update: if false;
+
+        allow delete: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(noteId)
+          && existing().roomCode == 'wearetogether';
+      }
+
+      match /bucket/{itemId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(itemId);
+
+        allow list: if isSignedIn()
+          && isSecretRoom(roomId)
+          && existing().roomCode == 'wearetogether';
+
+        allow create: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(itemId)
+          && isValidBucketDreamCreate(incoming())
+          && exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow update: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(itemId)
+          && isValidBucketDreamBase(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['done'])
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt;
+
+        allow delete: if isSignedIn()
+          && isValidId(roomId)
+          && isSecretRoom(roomId)
+          && isValidId(itemId)
+          && existing().roomCode == 'wearetogether';
+      }
     }
   }
 }

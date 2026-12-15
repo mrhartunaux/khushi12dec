@@ -5,72 +5,89 @@
 
 import { useEffect, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
-  getRedirectResult,
-  onAuthStateChanged,
-  signInWithPopup,
-  signInWithRedirect,
-  type User,
-} from 'firebase/auth';
-import {
+  addDoc,
+  collection,
+  deleteDoc,
   doc,
+  getDoc,
+  limit,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { SealedEnvelope } from './components/SealedEnvelope';
 import { LetterSheet } from './components/LetterSheet';
 import { FeelingsCard } from './components/FeelingsCard';
+import {
+  PrivateWorld,
+  type LoveNoteItem,
+  type PartnerRole,
+} from './components/PrivateWorld';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { playCelebrationChime } from './utils/soundChime';
 import {
   auth,
   db,
-  googleProvider,
+  ensureAnonymousSession,
   handleFirestoreError,
-  KEEPSAKE_DOC_ID,
   OperationType,
+  SECRET_PASSCODE,
+  SECRET_ROOM_ID,
 } from './firebase';
 
 const ACCEPT_KEY = 'khushi_letter_accepted_2026';
 const REPLY_KEY = 'khushi_letter_reply_2026';
+const UNLOCK_KEY = 'khushi_secret_unlocked_2026';
+const ROLE_KEY = 'khushi_active_role_2026';
 
-function formatAuthError(error: unknown): string {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code)
-      : '';
-  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+function formatShortTime(ts: unknown): string {
+  if (ts instanceof Timestamp) {
+    return ts.toDate().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+    });
+  }
+  return 'Just now';
+}
 
-  if (code === 'auth/unauthorized-domain') {
-    return `Add "${host}" to Firebase Console → Authentication → Settings → Authorized domains.`;
+function getTimestampMillis(ts: unknown): number {
+  if (ts instanceof Timestamp) {
+    return ts.toMillis();
   }
-  if (code === 'auth/operation-not-allowed') {
-    return 'Enable Google provider in Firebase Console → Authentication → Sign-in method.';
-  }
-  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-    return 'Sign-in popup was closed before completing.';
-  }
-  if (code === 'auth/network-request-failed') {
-    return 'Network error during Google sign-in. Please check your connection.';
-  }
-  if (code) {
-    return `Google sign-in failed (${code}).`;
-  }
-  return 'Could not complete Google sign-in on this browser.';
+  return Date.now();
 }
 
 export default function App() {
   const [isOpen, setIsOpen] = useState(false);
   const [celebrationKey, setCelebrationKey] = useState(0);
 
-  const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [cloudDocExists, setCloudDocExists] = useState(false);
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(UNLOCK_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const [activeRole, setActiveRole] = useState<PartnerRole>(() => {
+    try {
+      return localStorage.getItem(ROLE_KEY) === 'partner' ? 'partner' : 'khushi';
+    } catch {
+      return 'khushi';
+    }
+  });
+
+  const [authUid, setAuthUid] = useState<string | null>(null);
+  const [roomDocExists, setRoomDocExists] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
 
   const [acceptedDate, setAcceptedDate] = useState<string | null>(() => {
     try {
@@ -88,53 +105,50 @@ export default function App() {
     }
   });
 
-  // Subscribe to Firebase Auth state & handle any redirect fallback result
-  useEffect(() => {
-    void getRedirectResult(auth).catch((error) => {
-      setSyncError(formatAuthError(error));
-    });
+  const [notes, setNotes] = useState<LoveNoteItem[]>([]);
 
-    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthUid(user?.uid ?? null);
     });
     return unsubscribe;
   }, []);
 
-  // Subscribe to shared keepsake document once authenticated
   useEffect(() => {
-    if (!authReady || !user || !user.emailVerified) return;
+    if (!isUnlocked || authUid) return;
+    void ensureAnonymousSession().catch((error) => {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+        setSyncWarning(
+          'Enable "Anonymous" sign-in in Firebase Console → Authentication → Sign-in method to sync notes across both phones.',
+        );
+      }
+    });
+  }, [isUnlocked, authUid]);
 
-    const keepsakePath = `keepsakes/${KEEPSAKE_DOC_ID}`;
-    const docRef = doc(db, 'keepsakes', KEEPSAKE_DOC_ID);
+  useEffect(() => {
+    try {
+      if (isUnlocked) {
+        localStorage.setItem(UNLOCK_KEY, 'true');
+      } else {
+        localStorage.removeItem(UNLOCK_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isUnlocked]);
 
-    const unsubscribe = onSnapshot(
-      docRef,
-      (snapshot) => {
-        if (snapshot.exists()) {
-          setCloudDocExists(true);
-          const data = snapshot.data();
-          const remoteAccepted = Boolean(data.accepted);
-          const remoteAcceptedAt =
-            typeof data.acceptedAt === 'string' && data.acceptedAt ? data.acceptedAt : null;
-          const remoteReply = typeof data.replyNote === 'string' ? data.replyNote : '';
+  useEffect(() => {
+    try {
+      localStorage.setItem(ROLE_KEY, activeRole);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeRole]);
 
-          setAcceptedDate(remoteAccepted ? remoteAcceptedAt || '12 Dec 2026' : null);
-          setReplyNote(remoteReply);
-        } else {
-          setCloudDocExists(false);
-        }
-      },
-      (error) => {
-        setSyncError('Unable to read synced keepsake right now.');
-        handleFirestoreError(error, OperationType.GET, keepsakePath);
-      },
-    );
-
-    return unsubscribe;
-  }, [authReady, user]);
-
-  // Mirror state locally for instant zero-latency rendering
   useEffect(() => {
     try {
       if (acceptedDate) {
@@ -159,41 +173,141 @@ export default function App() {
     }
   }, [replyNote]);
 
+  // Live Firestore subscriptions once unlocked & anonymous session active
+  useEffect(() => {
+    if (!isUnlocked || !authUid) return;
+
+    const roomPath = `rooms/${SECRET_ROOM_ID}`;
+    const roomRef = doc(db, 'rooms', SECRET_ROOM_ID);
+
+    const unsubRoom = onSnapshot(
+      roomRef,
+      (snapshot) => {
+        if (snapshot.exists()) {
+          setRoomDocExists(true);
+          const data = snapshot.data();
+          const remoteAccepted = Boolean(data.letterAccepted);
+          const remoteDate =
+            typeof data.letterAcceptedAt === 'string' && data.letterAcceptedAt
+              ? data.letterAcceptedAt
+              : null;
+          setAcceptedDate(remoteAccepted ? remoteDate || '12 Dec 2026' : null);
+          if (typeof data.letterReply === 'string') {
+            setReplyNote(data.letterReply);
+          }
+        } else {
+          setRoomDocExists(false);
+        }
+      },
+      (error) => {
+        setSyncWarning('Unable to read synced keepsake right now.');
+        handleFirestoreError(error, OperationType.GET, roomPath);
+      },
+    );
+
+    const notesPath = `${roomPath}/notes`;
+    const notesQuery = query(
+      collection(db, 'rooms', SECRET_ROOM_ID, 'notes'),
+      where('roomCode', '==', SECRET_PASSCODE),
+      limit(50),
+    );
+
+    const unsubNotes = onSnapshot(
+      notesQuery,
+      (snapshot) => {
+        const mapped = snapshot.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              authorRole: (data.authorRole === 'partner' ? 'partner' : 'khushi') as PartnerRole,
+              text: typeof data.text === 'string' ? data.text : '',
+              createdAtLabel: formatShortTime(data.createdAt),
+              sortMs: getTimestampMillis(data.createdAt),
+            };
+          })
+          .sort((a, b) => b.sortMs - a.sortMs)
+          .map(({ sortMs: _omit, ...rest }) => rest);
+        setNotes(mapped);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, notesPath);
+      },
+    );
+
+    return () => {
+      unsubRoom();
+      unsubNotes();
+    };
+  }, [isUnlocked, authUid]);
+
   function triggerCelebration() {
     setCelebrationKey((k) => k + 1);
     playCelebrationChime();
   }
 
-  async function ensureSignedIn(): Promise<User | null> {
-    if (auth.currentUser && auth.currentUser.emailVerified) {
-      return auth.currentUser;
-    }
-    setSyncError(null);
+  async function ensureRoomReady(): Promise<string | null> {
+    if (!isUnlocked) return null;
     try {
-      const result = await signInWithPopup(auth, googleProvider);
-      return result.user;
+      const uid = await ensureAnonymousSession();
+      const roomRef = doc(db, 'rooms', SECRET_ROOM_ID);
+      if (!roomDocExists) {
+        const existing = await getDoc(roomRef);
+        if (!existing.exists()) {
+          await setDoc(roomRef, {
+            roomCode: SECRET_PASSCODE,
+            letterAccepted: Boolean(acceptedDate),
+            letterAcceptedAt: (acceptedDate || '').slice(0, 40),
+            letterReply: replyNote.slice(0, 200),
+            khushiMood: '',
+            myMood: '',
+            lastHeartbeatBy: '',
+            updatedAt: serverTimestamp(),
+          });
+          setRoomDocExists(true);
+        }
+      }
+      setSyncWarning(null);
+      return uid;
     } catch (error) {
       const code =
         typeof error === 'object' && error !== null && 'code' in error
           ? String((error as { code?: unknown }).code)
           : '';
-      if (code === 'auth/popup-blocked') {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return null;
-        } catch (redirectError) {
-          setSyncError(formatAuthError(redirectError));
-          return null;
-        }
+      if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+        setSyncWarning(
+          'Enable "Anonymous" sign-in in Firebase Console → Authentication → Sign-in method so both devices sync live.',
+        );
+      } else {
+        setSyncWarning('Working locally right now — cloud sync could not connect.');
       }
-      setSyncError(formatAuthError(error));
       return null;
     }
   }
 
-  async function handleConnectSync(): Promise<boolean> {
-    const signedInUser = await ensureSignedIn();
-    return Boolean(signedInUser);
+  async function handleUnlockAttempt(code: string): Promise<boolean> {
+    const normalized = code.trim().toLowerCase();
+    if (normalized !== SECRET_PASSCODE) {
+      return false;
+    }
+    setIsUnlocked(true);
+    triggerCelebration();
+    try {
+      const uid = await ensureAnonymousSession();
+      setAuthUid(uid);
+      setSyncWarning(null);
+    } catch (error) {
+      const errCode =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (errCode === 'auth/operation-not-allowed' || errCode === 'auth/admin-restricted-operation') {
+        setSyncWarning(
+          'Unlocked! To sync across both phones, enable "Anonymous" in Firebase Console → Authentication → Sign-in method.',
+        );
+      }
+    }
+    return true;
   }
 
   async function handleSignAndCelebrate() {
@@ -206,73 +320,96 @@ export default function App() {
     setAcceptedDate(formatted);
     triggerCelebration();
 
-    const activeUser = await ensureSignedIn();
-    if (!activeUser) return;
-
+    if (!isUnlocked) return;
     setIsSyncing(true);
-    setSyncError(null);
-    const keepsakePath = `keepsakes/${KEEPSAKE_DOC_ID}`;
-    const docRef = doc(db, 'keepsakes', KEEPSAKE_DOC_ID);
-
+    const roomPath = `rooms/${SECRET_ROOM_ID}`;
     try {
-      if (!cloudDocExists) {
-        await setDoc(docRef, {
-          accepted: true,
-          acceptedAt: formatted.slice(0, 40),
-          replyNote: replyNote.slice(0, 200),
-          updatedByUid: activeUser.uid,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(docRef, {
-          accepted: true,
-          acceptedAt: formatted.slice(0, 40),
-          updatedByUid: activeUser.uid,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      const uid = await ensureRoomReady();
+      if (!uid) return;
+      await updateDoc(doc(db, 'rooms', SECRET_ROOM_ID), {
+        letterAccepted: true,
+        letterAcceptedAt: formatted.slice(0, 40),
+        updatedAt: serverTimestamp(),
+      });
     } catch (error) {
-      setSyncError('Signed locally, but cloud sync failed. Please try again.');
-      handleFirestoreError(error, OperationType.WRITE, keepsakePath);
+      handleFirestoreError(error, OperationType.WRITE, roomPath);
     } finally {
       setIsSyncing(false);
     }
   }
 
   async function handleSaveReply(nextNote: string) {
-    const boundedNote = nextNote.trim().slice(0, 140);
-    setReplyNote(boundedNote);
+    const bounded = nextNote.trim().slice(0, 140);
+    setReplyNote(bounded);
 
-    const activeUser = await ensureSignedIn();
-    if (!activeUser) return;
-
+    if (!isUnlocked) return;
     setIsSyncing(true);
-    setSyncError(null);
-    const keepsakePath = `keepsakes/${KEEPSAKE_DOC_ID}`;
-    const docRef = doc(db, 'keepsakes', KEEPSAKE_DOC_ID);
-
+    const roomPath = `rooms/${SECRET_ROOM_ID}`;
     try {
-      if (!cloudDocExists) {
-        await setDoc(docRef, {
-          accepted: Boolean(acceptedDate),
-          acceptedAt: (acceptedDate || '').slice(0, 40),
-          replyNote: boundedNote,
-          updatedByUid: activeUser.uid,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(docRef, {
-          replyNote: boundedNote,
-          updatedByUid: activeUser.uid,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      const uid = await ensureRoomReady();
+      if (!uid) return;
+      await updateDoc(doc(db, 'rooms', SECRET_ROOM_ID), {
+        letterReply: bounded,
+        updatedAt: serverTimestamp(),
+      });
     } catch (error) {
-      setSyncError('Note saved locally, but cloud sync failed. Please try again.');
-      handleFirestoreError(error, OperationType.WRITE, keepsakePath);
+      handleFirestoreError(error, OperationType.WRITE, roomPath);
     } finally {
       setIsSyncing(false);
     }
+  }
+
+  async function handleAddNote(text: string) {
+    const bounded = text.trim().slice(0, 240);
+    if (!bounded) return;
+
+    const notesPath = `rooms/${SECRET_ROOM_ID}/notes`;
+    try {
+      const uid = await ensureRoomReady();
+      if (!uid) {
+        setNotes((prev) => [
+          {
+            id: `local-${Date.now()}`,
+            authorRole: activeRole,
+            text: bounded,
+            createdAtLabel: 'Just now',
+          },
+          ...prev,
+        ]);
+        return;
+      }
+      await addDoc(collection(db, 'rooms', SECRET_ROOM_ID, 'notes'), {
+        authorRole: activeRole,
+        text: bounded,
+        roomCode: SECRET_PASSCODE,
+        authorUid: uid,
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, notesPath);
+    }
+  }
+
+  async function handleDeleteNote(id: string) {
+    if (id.startsWith('local-')) {
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+      return;
+    }
+    const notePath = `rooms/${SECRET_ROOM_ID}/notes/${id}`;
+    try {
+      const uid = await ensureRoomReady();
+      if (!uid) return;
+      await deleteDoc(doc(db, 'rooms', SECRET_ROOM_ID, 'notes', id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, notePath);
+    }
+  }
+
+  function handleJumpToUnlock() {
+    setIsOpen(false);
+    window.setTimeout(() => {
+      document.getElementById('private-world')?.scrollIntoView({ behavior: 'smooth' });
+    }, 320);
   }
 
   return (
@@ -288,6 +425,17 @@ export default function App() {
                 onOpen={() => setIsOpen(true)}
               />
               <FeelingsCard />
+              <PrivateWorld
+                isUnlocked={isUnlocked}
+                activeRole={activeRole}
+                notes={notes}
+                syncWarning={syncWarning}
+                onUnlockAttempt={handleUnlockAttempt}
+                onLock={() => setIsUnlocked(false)}
+                onChangeRole={setActiveRole}
+                onAddNote={(text) => void handleAddNote(text)}
+                onDeleteNote={(id) => void handleDeleteNote(id)}
+              />
             </div>
           ) : (
             <LetterSheet
@@ -295,10 +443,10 @@ export default function App() {
               isAccepted={Boolean(acceptedDate)}
               acceptedDate={acceptedDate}
               replyNote={replyNote}
-              userEmail={user?.email ?? null}
+              isUnlocked={isUnlocked}
               isSyncing={isSyncing}
-              syncError={syncError}
-              onConnectSync={handleConnectSync}
+              syncError={syncWarning}
+              onJumpToUnlock={handleJumpToUnlock}
               onSignAndCelebrate={() => void handleSignAndCelebrate()}
               onReplayCelebration={triggerCelebration}
               onSaveReply={(note) => void handleSaveReply(note)}

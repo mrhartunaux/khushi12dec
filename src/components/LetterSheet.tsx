@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { Cloud, Heart, PenLine, Sparkles, X } from 'lucide-react';
+import { Heart, Lock, PenLine, Sparkles, X } from 'lucide-react';
 import { SafeImage } from './SafeImage';
 import moonlitHorizonImg from '../assets/images/hero_moonlit_horizon_1797075414123.jpg';
 
@@ -8,10 +8,10 @@ interface LetterSheetProps {
   isAccepted: boolean;
   acceptedDate: string | null;
   replyNote: string;
-  userEmail: string | null;
+  isUnlocked: boolean;
   isSyncing: boolean;
   syncError: string | null;
-  onConnectSync: () => Promise<boolean>;
+  onJumpToUnlock: () => void;
   onSignAndCelebrate: () => void;
   onReplayCelebration: () => void;
   onSaveReply: (note: string) => void;
@@ -35,10 +35,10 @@ export function LetterSheet({
   isAccepted,
   acceptedDate,
   replyNote,
-  userEmail,
+  isUnlocked,
   isSyncing,
   syncError,
-  onConnectSync,
+  onJumpToUnlock,
   onSignAndCelebrate,
   onReplayCelebration,
   onSaveReply,
@@ -182,8 +182,8 @@ export function LetterSheet({
           </motion.div>
         )}
 
-        {/* Optional P.S. Reply saved by Khushi */}
-        {replyNote && !isWritingReply && (
+        {/* Optional P.S. Reply saved by Khushi (only visible once secret code unlocked or written locally) */}
+        {isUnlocked && replyNote && !isWritingReply && (
           <div className="mt-7 border-t border-[#E6DDD0] pt-5">
             <p className="text-xs text-[#6E6065]">P.S. From Khushi</p>
             <p className="mt-1.5 font-serif text-lg italic text-[#2A2226]">“{replyNote}”</p>
@@ -191,7 +191,7 @@ export function LetterSheet({
         )}
 
         {/* Reply Composer (hidden until tapped) */}
-        {isWritingReply && (
+        {isUnlocked && isWritingReply && (
           <form
             onSubmit={handleSubmitReply}
             className="mt-7 border-t border-[#E6DDD0] pt-5 space-y-3"
@@ -262,14 +262,25 @@ export function LetterSheet({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsWritingReply((v) => !v)}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-[#D8CCB9] px-3.5 py-2 text-xs font-medium text-[#3D3236] hover:border-[#9E2A3B]/50 hover:text-[#1F1A1D] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9E2A3B]"
-              >
-                <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{replyNote ? 'Edit Note' : 'Write Back'}</span>
-              </button>
+              {isUnlocked ? (
+                <button
+                  type="button"
+                  onClick={() => setIsWritingReply((v) => !v)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-[#D8CCB9] px-3.5 py-2 text-xs font-medium text-[#3D3236] hover:border-[#9E2A3B]/50 hover:text-[#1F1A1D] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9E2A3B]"
+                >
+                  <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{replyNote ? 'Edit Note' : 'Write Back'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onJumpToUnlock}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-[#D8CCB9] px-3.5 py-2 text-xs font-medium text-[#5A4D52] hover:border-[#9E2A3B]/50 hover:text-[#1F1A1D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Unlock to Write Back</span>
+                </button>
+              )}
 
               {!isAccepted && (
                 <button
@@ -285,24 +296,9 @@ export function LetterSheet({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#ECE4D7] pt-3.5 text-[11px] text-[#6E6065]">
-            {userEmail ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Cloud className="h-3.5 w-3.5 text-[#9E2A3B]" aria-hidden="true" />
-                <span>Cloud synced ({userEmail})</span>
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void onConnectSync()}
-                className="inline-flex items-center gap-1.5 text-[#6E6065] hover:text-[#9E2A3B] underline underline-offset-4 transition-colors cursor-pointer"
-              >
-                <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sign in with Google to sync across both browsers</span>
-              </button>
-            )}
-            {syncError && <span className="text-[#9E2A3B]">{syncError}</span>}
-          </div>
+          {syncError && (
+            <p className="border-t border-[#ECE4D7] pt-3 text-[11px] text-[#9E2A3B]">{syncError}</p>
+          )}
         </footer>
       </article>
 
