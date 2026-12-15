@@ -615,14 +615,102 @@ export function animateCharacterRig(
     : action === 'hug' ||
         (action === 'flower' && !isHarshit) ||
         action === 'cheers' ||
-        (action === 'feed' && !isHarshit)
+        (action === 'feed' && !isHarshit) ||
+        action === 'vb_celebrate'
       ? rig.faceTextures.happy
       : rig.faceTextures.normal;
   if (rig.headMat.map !== targetFaceTex) {
     rig.headMat.map = targetFaceTex;
   }
 
-  if (action === 'sit') {
+  if (action === 'vb_bump' || action === 'vb_jump' || action === 'vb_celebrate' || action === 'vb_idle') {
+    if (action === 'vb_celebrate') {
+      rig.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 7.6)) * 0.12;
+      rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(rig.bodyPivot.rotation.x, 0, 0.2);
+      rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, 0, 0.2);
+      rig.leftLeg.rotation.x = THREE.MathUtils.lerp(rig.leftLeg.rotation.x, 0, 0.2);
+      rig.rightLeg.rotation.x = THREE.MathUtils.lerp(rig.rightLeg.rotation.x, 0, 0.2);
+      rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, 0, 0.2);
+      rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, 0, 0.2);
+      rig.leftArm.rotation.x = THREE.MathUtils.lerp(rig.leftArm.rotation.x, -2.65, 0.24);
+      rig.rightArm.rotation.x = THREE.MathUtils.lerp(rig.rightArm.rotation.x, -2.65, 0.24);
+      rig.leftArm.rotation.z = -0.25 + Math.sin(elapsed * 9) * 0.18;
+      rig.rightArm.rotation.z = 0.25 - Math.sin(elapsed * 9) * 0.18;
+      rig.headGroup.rotation.x = -0.06;
+      rig.headGroup.rotation.y = Math.sin(elapsed * 3) * 0.1;
+      rig.headGroup.rotation.z = 0;
+    } else if (action === 'vb_bump') {
+      rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, -0.08, 0.28);
+      rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(rig.bodyPivot.rotation.x, 0.22, 0.28);
+      rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, 0, 0.22);
+      rig.leftLeg.rotation.x = THREE.MathUtils.lerp(rig.leftLeg.rotation.x, -0.34, 0.28);
+      rig.rightLeg.rotation.x = THREE.MathUtils.lerp(rig.rightLeg.rotation.x, -0.34, 0.28);
+      rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, 0.56, 0.28);
+      rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, 0.56, 0.28);
+      rig.leftArm.rotation.x = THREE.MathUtils.lerp(rig.leftArm.rotation.x, -1.24, 0.32);
+      rig.rightArm.rotation.x = THREE.MathUtils.lerp(rig.rightArm.rotation.x, -1.24, 0.32);
+      rig.leftArm.rotation.z = THREE.MathUtils.lerp(rig.leftArm.rotation.z, 0.3, 0.32);
+      rig.rightArm.rotation.z = THREE.MathUtils.lerp(rig.rightArm.rotation.z, -0.3, 0.32);
+      rig.headGroup.rotation.x = THREE.MathUtils.lerp(rig.headGroup.rotation.x, -0.22, 0.25);
+      rig.headGroup.rotation.y = THREE.MathUtils.lerp(rig.headGroup.rotation.y, 0, 0.2);
+      rig.headGroup.rotation.z = THREE.MathUtils.lerp(rig.headGroup.rotation.z, 0, 0.2);
+    } else if (action === 'vb_jump') {
+      rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, 0.04, 0.26);
+      rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(rig.bodyPivot.rotation.x, 0.08, 0.26);
+      rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, 0, 0.22);
+      rig.leftLeg.rotation.x = THREE.MathUtils.lerp(rig.leftLeg.rotation.x, -0.24, 0.28);
+      rig.rightLeg.rotation.x = THREE.MathUtils.lerp(rig.rightLeg.rotation.x, -0.24, 0.28);
+      rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, 0.68, 0.28);
+      rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, 0.68, 0.28);
+      rig.leftArm.rotation.x = THREE.MathUtils.lerp(rig.leftArm.rotation.x, -2.45, 0.32);
+      rig.rightArm.rotation.x = THREE.MathUtils.lerp(rig.rightArm.rotation.x, -2.72, 0.32);
+      rig.leftArm.rotation.z = THREE.MathUtils.lerp(rig.leftArm.rotation.z, -0.18, 0.28);
+      rig.rightArm.rotation.z = THREE.MathUtils.lerp(rig.rightArm.rotation.z, 0.16, 0.28);
+      rig.headGroup.rotation.x = THREE.MathUtils.lerp(rig.headGroup.rotation.x, -0.24, 0.25);
+      rig.headGroup.rotation.y = 0;
+      rig.headGroup.rotation.z = 0;
+    } else if (isMoving) {
+      const stride = Math.sin(elapsed * 10.5);
+      rig.bodyPivot.position.y = THREE.MathUtils.lerp(
+        rig.bodyPivot.position.y,
+        Math.abs(Math.cos(elapsed * 10.5)) * 0.036,
+        0.26,
+      );
+      rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(rig.bodyPivot.rotation.x, 0.08, 0.2);
+      rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, 0, 0.2);
+      rig.leftLeg.rotation.x = stride * 0.5;
+      rig.rightLeg.rotation.x = -stride * 0.5;
+      rig.leftKnee.rotation.x = Math.max(0, -stride) * 0.48;
+      rig.rightKnee.rotation.x = Math.max(0, stride) * 0.48;
+      rig.leftArm.rotation.x = -stride * 0.38;
+      rig.rightArm.rotation.x = stride * 0.38;
+      rig.leftArm.rotation.z = -0.12;
+      rig.rightArm.rotation.z = 0.12;
+      rig.headGroup.rotation.x = THREE.MathUtils.lerp(rig.headGroup.rotation.x, -0.06, 0.2);
+      rig.headGroup.rotation.y = 0;
+      rig.headGroup.rotation.z = Math.sin(elapsed * 5.2) * 0.025;
+    } else {
+      // Athletic ready volleyball stance
+      rig.bodyPivot.position.y = THREE.MathUtils.lerp(
+        rig.bodyPivot.position.y,
+        -0.035 + Math.sin(elapsed * 4.2) * 0.014,
+        0.22,
+      );
+      rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(rig.bodyPivot.rotation.x, 0.11, 0.2);
+      rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, 0, 0.2);
+      rig.leftLeg.rotation.x = THREE.MathUtils.lerp(rig.leftLeg.rotation.x, -0.2, 0.2);
+      rig.rightLeg.rotation.x = THREE.MathUtils.lerp(rig.rightLeg.rotation.x, -0.2, 0.2);
+      rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, 0.34, 0.2);
+      rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, 0.34, 0.2);
+      rig.leftArm.rotation.x = THREE.MathUtils.lerp(rig.leftArm.rotation.x, -0.78, 0.2);
+      rig.rightArm.rotation.x = THREE.MathUtils.lerp(rig.rightArm.rotation.x, -0.78, 0.2);
+      rig.leftArm.rotation.z = THREE.MathUtils.lerp(rig.leftArm.rotation.z, 0.24, 0.2);
+      rig.rightArm.rotation.z = THREE.MathUtils.lerp(rig.rightArm.rotation.z, -0.24, 0.2);
+      rig.headGroup.rotation.x = THREE.MathUtils.lerp(rig.headGroup.rotation.x, -0.1, 0.2);
+      rig.headGroup.rotation.y = Math.sin(elapsed * 1.4) * 0.06;
+      rig.headGroup.rotation.z = 0;
+    }
+  } else if (action === 'sit') {
     // Realistic bench / swing sitting: hips rest cleanly on seat, knees bend 90° downward
     rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, -0.19, 0.22);
     rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(rig.bodyPivot.rotation.x, -0.05, 0.18);

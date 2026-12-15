@@ -355,3 +355,72 @@ export function startDanceMelody(): () => void {
     }
   };
 }
+
+export function playVolleyballHit(power: 'soft' | 'spike' = 'soft') {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    const startFreq = power === 'spike' ? 235 : 185;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + (power === 'spike' ? 0.14 : 0.11));
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(power === 'spike' ? 0.22 : 0.14, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 350);
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+export function playVolleyballWhistle() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2420, now);
+    osc.frequency.setValueAtTime(2580, now + 0.06);
+    osc.frequency.setValueAtTime(2360, now + 0.12);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 400);
+  } catch {
+    // Ignore audio errors
+  }
+}
+

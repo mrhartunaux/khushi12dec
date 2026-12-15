@@ -31,6 +31,7 @@ import {
 } from './components/PrivateWorld';
 import { RainyTourPage } from './components/RainyTourPage';
 import { CandlelightDinnerPage } from './components/CandlelightDinnerPage';
+import { VolleyballPage } from './components/VolleyballPage';
 import { TourSection, type TourDestination } from './components/TourSection';
 import { CelebrationCanvas } from './components/CelebrationCanvas';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -470,6 +471,18 @@ export default function App() {
     return (
       <ErrorBoundary>
         <CandlelightDinnerPage
+          activeRole={activeRole}
+          onChangeRole={setActiveRole}
+          onBack={() => setActiveTour(null)}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  if (activeTour === 'volleyball') {
+    return (
+      <ErrorBoundary>
+        <VolleyballPage
           activeRole={activeRole}
           onChangeRole={setActiveRole}
           onBack={() => setActiveTour(null)}
