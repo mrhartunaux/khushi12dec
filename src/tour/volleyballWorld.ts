@@ -28,7 +28,17 @@ export interface VolleyballWorldHandle {
   bots: [VolleyballBotRig, VolleyballBotRig];
   setBotsVisible: (visible: boolean) => void;
   updateScoreboard: (leftLabel: string, leftScore: number, rightLabel: string, rightScore: number) => void;
-  update: (delta: number, elapsed: number, ballX: number, ballY: number, ballZ: number, predX: number, predZ: number, showLandingRing: boolean) => void;
+  update: (
+    delta: number,
+    elapsed: number,
+    ballX: number,
+    ballY: number,
+    ballZ: number,
+    predX: number,
+    predZ: number,
+    showLandingRing: boolean,
+    inHitZone?: boolean,
+  ) => void;
   disposeExtra: () => void;
 }
 
@@ -861,11 +871,11 @@ export function buildVolleyballWorld(
   scene.add(ballShadow);
 
   const landingRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.26, 0.38, 28),
+    new THREE.RingGeometry(0.32, 0.48, 28),
     new THREE.MeshBasicMaterial({
       color: 0xffd166,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
@@ -903,7 +913,7 @@ export function buildVolleyballWorld(
       drawScoreboardCanvas(scoreCanvas, leftLabel, leftScore, rightLabel, rightScore);
       scoreTex.needsUpdate = true;
     },
-    update: (delta, elapsed, ballX, ballY, ballZ, predX, predZ, showLandingRing) => {
+    update: (delta, elapsed, ballX, ballY, ballZ, predX, predZ, showLandingRing, inHitZone = false) => {
       // Gentle palm crown breeze sway
       palmCrowns.forEach((crown, i) => {
         crown.rotation.z = Math.sin(elapsed * 1.1 + i * 1.3) * 0.04;
@@ -920,12 +930,15 @@ export function buildVolleyballWorld(
       ballShadow.scale.setScalar(heightFactor);
       (ballShadow.material as THREE.MeshBasicMaterial).opacity = 0.5 * heightFactor;
 
-      // Update predicted landing target ring pulse
+      // Update predicted landing target ring pulse + strike-zone flash
       landingRing.visible = showLandingRing;
       if (showLandingRing) {
         landingRing.position.set(predX, 0.033, predZ);
-        const pulse = 1 + Math.sin(elapsed * 8) * 0.12;
+        const pulse = (inHitZone ? 1.15 : 1) + Math.sin(elapsed * (inHitZone ? 14 : 8)) * 0.12;
         landingRing.scale.setScalar(pulse);
+        (landingRing.material as THREE.MeshBasicMaterial).color.setHex(
+          inHitZone ? 0x4ef09c : 0xffd166,
+        );
       }
 
       // Unused delta warning guard if needed

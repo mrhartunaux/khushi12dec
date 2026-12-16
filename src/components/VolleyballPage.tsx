@@ -36,6 +36,7 @@ import {
 import type { PartnerRole } from './PrivateWorld';
 
 export type VolleyballMode = 'coop' | 'allies' | 'opponents';
+export type VolleyballDifficulty = 'chill' | 'hard' | 'pro';
 
 interface VolleyballPageProps {
   activeRole: PartnerRole;
@@ -50,13 +51,54 @@ interface ActorState {
   vy: number;
   rotY: number;
   hitCooldown: number;
+  swingTimer: number;
   animAction: 'vb_idle' | 'vb_bump' | 'vb_jump' | 'vb_celebrate';
   animTimer: number;
 }
 
-const GRAVITY = 10.8;
 const WIN_SCORE = 7;
 const BEST_RALLY_KEY = 'khushi_volleyball_best_rally_2026';
+
+const DIFFICULTY_CFG: Record<
+  VolleyballDifficulty,
+  {
+    label: string;
+    gravity: number;
+    oppSpeed: number;
+    oppFlightMin: number;
+    oppFlightMax: number;
+    oppSpikeChance: number;
+    coopSpeed: number;
+  }
+> = {
+  chill: {
+    label: 'Chill',
+    gravity: 10.6,
+    oppSpeed: 3.7,
+    oppFlightMin: 1.24,
+    oppFlightMax: 1.48,
+    oppSpikeChance: 0.14,
+    coopSpeed: 5.1,
+  },
+  hard: {
+    label: 'Hard 🔥',
+    gravity: 12.2,
+    oppSpeed: 4.65,
+    oppFlightMin: 0.86,
+    oppFlightMax: 1.2,
+    oppSpikeChance: 0.5,
+    coopSpeed: 5.5,
+  },
+  pro: {
+    label: 'Pro ⚡',
+    gravity: 13.4,
+    oppSpeed: 5.35,
+    oppFlightMin: 0.72,
+    oppFlightMax: 1.04,
+    oppSpikeChance: 0.74,
+    coopSpeed: 5.8,
+  },
+};
 
 // Scratch vectors (zero GC allocations inside render loop)
 const _camDir = new THREE.Vector3();
@@ -71,10 +113,11 @@ function predictLanding(
   bvx: number,
   bvy: number,
   bvz: number,
+  gravity: number,
   targetY = BALL_RADIUS,
 ): { x: number; z: number; t: number } {
-  const disc = bvy * bvy + 2 * GRAVITY * Math.max(0, by - targetY);
-  const t = Math.max(0.05, (bvy + Math.sqrt(disc)) / GRAVITY);
+  const disc = bvy * bvy + 2 * gravity * Math.max(0, by - targetY);
+  const t = Math.max(0.05, (bvy + Math.sqrt(disc)) / gravity);
   return {
     x: bx + bvx * t,
     z: bz + bvz * t,
@@ -90,22 +133,22 @@ function computeNetSafeArc(
   toY: number,
   toZ: number,
   desiredTime: number,
+  gravity: number,
 ): { vx: number; vy: number; vz: number } {
-  let flightTime = Math.max(0.5, desiredTime);
+  let flightTime = Math.max(0.46, desiredTime);
   const crossesNet = (fromZ > 0 && toZ < 0) || (fromZ < 0 && toZ > 0);
   if (crossesNet && Math.abs(toZ - fromZ) > 0.2) {
-    // Ensure arc clears NET_TOP_Y cleanly at z = 0
     for (let attempt = 0; attempt < 4; attempt++) {
       const tCross = (Math.abs(fromZ) / Math.abs(toZ - fromZ)) * flightTime;
-      const vyCheck = (toY - fromY + 0.5 * GRAVITY * flightTime * flightTime) / flightTime;
-      const yAtNet = fromY + vyCheck * tCross - 0.5 * GRAVITY * tCross * tCross;
-      if (yAtNet >= NET_TOP_Y + 0.24) break;
-      flightTime += 0.16;
+      const vyCheck = (toY - fromY + 0.5 * gravity * flightTime * flightTime) / flightTime;
+      const yAtNet = fromY + vyCheck * tCross - 0.5 * gravity * tCross * tCross;
+      if (yAtNet >= NET_TOP_Y + 0.22) break;
+      flightTime += 0.14;
     }
   }
   return {
     vx: (toX - fromX) / flightTime,
-    vy: (toY - fromY + 0.5 * GRAVITY * flightTime * flightTime) / flightTime,
+    vy: (toY - fromY + 0.5 * gravity * flightTime * flightTime) / flightTime,
     vz: (toZ - fromZ) / flightTime,
   };
 }
@@ -120,9 +163,10 @@ function dampAngle(current: number, target: number, lambda: number, delta: numbe
 export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballPageProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const modeRef = useRef<VolleyballMode>('allies');
+  const difficultyRef = useRef<VolleyballDifficulty>('hard');
   const activeRoleRef = useRef<PartnerRole>(activeRole);
   const twoPlayerRef = useRef<boolean>(false);
-  const autoBumpRef = useRef<boolean>(true);
+  const autoBumpRef = useRef<boolean>(false);
   const joystickVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const p1HitTriggerRef = useRef<boolean>(false);
   const p2HitTriggerRef = useRef<boolean>(false);
@@ -133,8 +177,9 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
   );
 
   const [mode, setMode] = useState<VolleyballMode>('allies');
+  const [difficulty, setDifficulty] = useState<VolleyballDifficulty>('hard');
   const [twoPlayer, setTwoPlayer] = useState<boolean>(false);
-  const [autoBump, setAutoBump] = useState<boolean>(true);
+  const [autoBump, setAutoBump] = useState<boolean>(false);
   const [musicOn, setMusicOn] = useState<boolean>(false);
   const [hudCollapsed, setHudCollapsed] = useState<boolean>(false);
 
@@ -152,7 +197,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
   const [winnerBanner, setWinnerBanner] = useState<string | null>(null);
   const [waitingToServe, setWaitingToServe] = useState<boolean>(true);
   const [toastText, setToastText] = useState<string>(
-    'Harshit & Khushi teamed up as Allies! Tap Hit / Space to serve 🏐💛',
+    'Manual Timing Mode (Hard) — Move into the ring & press Space / Hit to smash! 🏐🔥',
   );
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -167,6 +212,10 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
   useEffect(() => {
     activeRoleRef.current = activeRole;
   }, [activeRole]);
+
+  useEffect(() => {
+    difficultyRef.current = difficulty;
+  }, [difficulty]);
 
   useEffect(() => {
     twoPlayerRef.current = twoPlayer;
@@ -334,6 +383,26 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
     heartBurstTriggerRef.current = (c) =>
       spawnHeartBurst(c, khushi.root.position.x, khushi.root.position.z);
 
+    // Pooled glowing comet trail for Power Smashes
+    const TRAIL_COUNT = 6;
+    const trailGeo = new THREE.SphereGeometry(0.11, 10, 8);
+    const trailMats = Array.from({ length: TRAIL_COUNT }, (_, idx) => {
+      const alpha = ((TRAIL_COUNT - idx) / TRAIL_COUNT) * 0.55;
+      return new THREE.MeshBasicMaterial({
+        color: idx < 2 ? 0xffdf7a : 0xff6b82,
+        transparent: true,
+        opacity: alpha,
+        depthWrite: false,
+      });
+    });
+    const trailMeshes = trailMats.map((mat) => {
+      const m = new THREE.Mesh(trailGeo, mat);
+      m.visible = false;
+      scene.add(m);
+      return m;
+    });
+    const trailHistory = Array.from({ length: TRAIL_COUNT }, () => ({ x: 0, y: 1.5, z: 2.8 }));
+
     // Match Physics & Actor State
     const khushiState: ActorState = {
       x: -1.1,
@@ -342,6 +411,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       vy: 0,
       rotY: Math.PI,
       hitCooldown: 0,
+      swingTimer: 0,
       animAction: 'vb_idle',
       animTimer: 0,
     };
@@ -352,6 +422,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       vy: 0,
       rotY: Math.PI,
       hitCooldown: 0,
+      swingTimer: 0,
       animAction: 'vb_idle',
       animTimer: 0,
     };
@@ -362,6 +433,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       vy: 0,
       rotY: 0,
       hitCooldown: 0,
+      swingTimer: 0,
       animAction: 'vb_idle',
       animTimer: 0,
     };
@@ -372,6 +444,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       vy: 0,
       rotY: 0,
       hitCooldown: 0,
+      swingTimer: 0,
       animAction: 'vb_idle',
       animTimer: 0,
     };
@@ -385,6 +458,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       vz: 0,
       spinX: 0,
       spinZ: 0,
+      isPower: false,
       lastTouchSide: 'near' as 'near' | 'far',
       nearTouches: 0,
       farTouches: 0,
@@ -448,6 +522,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
         a.y = 0;
         a.vy = 0;
         a.hitCooldown = 0;
+        a.swingTimer = 0;
         a.animAction = 'vb_idle';
         a.animTimer = 0;
       });
@@ -466,11 +541,12 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       }
       serveSide = side;
       phase = 'serve';
-      pauseTimer = side === 'far' && !twoPlayerRef.current ? 1.05 : 0;
+      pauseTimer = side === 'far' && !twoPlayerRef.current ? 0.95 : 0;
       setWaitingToServe(true);
       placeActorsForPoint(m);
       ball.nearTouches = 0;
       ball.farTouches = 0;
+      ball.isPower = false;
       ball.lastTouchSide = side;
       syncBoardLabels();
     }
@@ -603,6 +679,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
 
     function updateActorJumpAndTimers(actor: ActorState, delta: number) {
       if (actor.hitCooldown > 0) actor.hitCooldown = Math.max(0, actor.hitCooldown - delta);
+      if (actor.swingTimer > 0) actor.swingTimer = Math.max(0, actor.swingTimer - delta);
       if (actor.animTimer > 0) {
         actor.animTimer = Math.max(0, actor.animTimer - delta);
         if (actor.animTimer === 0 && actor.y <= 0.01) {
@@ -610,7 +687,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
         }
       }
       if (actor.y > 0 || actor.vy !== 0) {
-        actor.vy -= 14.5 * delta;
+        actor.vy -= 15.2 * delta;
         actor.y += actor.vy * delta;
         if (actor.y <= 0) {
           actor.y = 0;
@@ -629,23 +706,27 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       flightTime: number,
       countAsRallyCross: boolean,
       sameSideSet = false,
+      gravity = 12.2,
     ) {
       const arc = computeNetSafeArc(
         ball.x,
-        Math.max(1.05, ball.y),
+        Math.max(0.95, ball.y),
         ball.z,
         targetX,
         sameSideSet ? 0.35 : 0.22,
         targetZ,
         flightTime,
+        gravity,
       );
       ball.vx = arc.vx;
       ball.vy = arc.vy;
       ball.vz = arc.vz;
-      ball.spinX = isSpike ? -11 : -6;
-      ball.spinZ = (Math.random() - 0.5) * 4;
+      ball.spinX = isSpike ? -14 : -7;
+      ball.spinZ = (Math.random() - 0.5) * 6;
+      ball.isPower = isSpike && !sameSideSet;
 
-      actor.hitCooldown = 0.42;
+      actor.hitCooldown = 0.38;
+      actor.swingTimer = 0;
       actor.animAction = isSpike ? 'vb_jump' : 'vb_bump';
       actor.animTimer = 0.36;
       actor.rotY = side === 'near' ? Math.PI : 0;
@@ -749,15 +830,17 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
     }
 
     function tick() {
-      const delta = Math.min(clock.getDelta(), 0.06);
+      const delta = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.getElapsedTime();
       const m = modeRef.current;
+      const diffCfg = DIFFICULTY_CFG[difficultyRef.current];
+      const g = diffCfg.gravity;
       const controllingHarshit = activeRoleRef.current === 'partner';
 
       const nearPrimary = controllingHarshit ? harshitState : khushiState;
       const partnerActor = controllingHarshit ? khushiState : harshitState;
 
-      // Update jump & anim timers
+      // Update jump, swing buffer & anim timers
       updateActorJumpAndTimers(khushiState, delta);
       updateActorJumpAndTimers(harshitState, delta);
       updateActorJumpAndTimers(leoState, delta);
@@ -777,9 +860,9 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
         if (keys['ArrowRight']) p1x += 1;
       }
 
-      const p1Moved = moveActor(nearPrimary, p1x, p1y, 0.55, COURT_HALF_L + 0.35, 5.2, delta, 1);
+      const p1Moved = moveActor(nearPrimary, p1x, p1y, 0.55, COURT_HALF_L + 0.45, 5.45, delta, 1);
 
-      // Player 1 Jump / Serve / Hit Action
+      // Player 1 Jump / Serve / Bump / Dive Action (manual timing!)
       const p1Pressed = p1HitTriggerRef.current;
       p1HitTriggerRef.current = false;
 
@@ -789,23 +872,71 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
           setWaitingToServe(false);
           playVolleyballWhistle();
           ball.x = nearPrimary.x;
-          ball.y = 1.55;
+          ball.y = 1.62;
           ball.z = nearPrimary.z - 0.35;
+          const isJumpServe = p1y < -0.2;
           const serveTargetX =
-            m === 'coop' ? 0 : THREE.MathUtils.clamp(-nearPrimary.x * 0.55 + (Math.random() - 0.5) * 2.2, -2.4, 2.4);
-          const serveTargetZ = m === 'coop' ? -3.1 : -3.4 - Math.random() * 1.1;
-          performHit(nearPrimary, 'near', true, serveTargetX, serveTargetZ, 1.38, false);
-          setToastText(
-            m === 'allies'
-              ? 'Great serve! Work together with your partner 🤝🏐'
-              : m === 'coop'
-                ? 'Keep the rally going together! 💕'
-                : 'Game on! Aim for the corners 🔥',
+            m === 'coop'
+              ? 0
+              : THREE.MathUtils.clamp(
+                  p1x * 2.55 - nearPrimary.x * 0.3 + (Math.random() - 0.5) * 0.6,
+                  -COURT_HALF_W + 0.35,
+                  COURT_HALF_W - 0.35,
+                );
+          const serveTargetZ =
+            m === 'coop' ? -3.1 : isJumpServe ? -4.55 : p1y > 0.2 ? -1.85 : -3.45;
+          performHit(
+            nearPrimary,
+            'near',
+            isJumpServe,
+            serveTargetX,
+            serveTargetZ,
+            isJumpServe ? 0.98 : 1.24,
+            false,
+            false,
+            g,
           );
+          setToastText(
+            isJumpServe
+              ? '⚡ Jump Serve! Stay ready on defense!'
+              : m === 'allies'
+                ? 'Good serve! Move into the ring & press Hit to bump or spike 🏐'
+                : 'Game on! Aim shots with WASD / Joystick 🔥',
+          );
+        } else if (phase === 'rally') {
+          const distToBall = Math.hypot(ball.x - nearPrimary.x, ball.z - nearPrimary.z);
+          if (distToBall <= 1.25 && ball.y <= 1.9 && nearPrimary.y <= 0.04) {
+            // Grounded bump swing with crisp 0.24s buffer window
+            nearPrimary.swingTimer = 0.24;
+            nearPrimary.animAction = 'vb_bump';
+            nearPrimary.animTimer = 0.34;
+          } else if (
+            distToBall > 1.25 &&
+            distToBall <= 1.88 &&
+            ball.y <= 1.38 &&
+            ball.z > 0 &&
+            nearPrimary.y <= 0.04
+          ) {
+            // Clutch Dive Save lunge toward low falling ball!
+            const lx = ball.x - nearPrimary.x;
+            const lz = ball.z - nearPrimary.z;
+            const lLen = Math.max(0.01, Math.hypot(lx, lz));
+            nearPrimary.x = THREE.MathUtils.clamp(nearPrimary.x + (lx / lLen) * 0.65, -COURT_HALF_W - 0.6, COURT_HALF_W + 0.6);
+            nearPrimary.z = THREE.MathUtils.clamp(nearPrimary.z + (lz / lLen) * 0.65, 0.55, COURT_HALF_L + 0.45);
+            nearPrimary.swingTimer = 0.28;
+            nearPrimary.animAction = 'vb_bump';
+            nearPrimary.animTimer = 0.38;
+          } else if (nearPrimary.y <= 0.02) {
+            // Athletic Jump for Power Spike!
+            nearPrimary.vy = 5.75;
+            nearPrimary.swingTimer = 0.36;
+            nearPrimary.animAction = 'vb_jump';
+            nearPrimary.animTimer = 0.44;
+          }
         } else if (nearPrimary.y <= 0.02) {
-          nearPrimary.vy = 5.45;
+          nearPrimary.vy = 5.4;
           nearPrimary.animAction = 'vb_jump';
-          nearPrimary.animTimer = 0.42;
+          nearPrimary.animTimer = 0.4;
         }
       }
 
@@ -814,29 +945,29 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       let leoMoved = false;
       let mayaMoved = false;
       let p2Pressed = false;
+      let p2x = 0;
+      let p2y = 0;
 
       const pred =
         phase === 'rally'
-          ? predictLanding(ball.x, ball.y, ball.z, ball.vx, ball.vy, ball.vz, BALL_RADIUS)
+          ? predictLanding(ball.x, ball.y, ball.z, ball.vx, ball.vy, ball.vz, g, BALL_RADIUS)
           : { x: 0, z: 2.5, t: 0.5 };
 
       if (twoPlayerRef.current) {
-        let p2x = 0;
-        let p2y = 0;
         if (keys['ArrowUp']) p2y -= 1;
         if (keys['ArrowDown']) p2y += 1;
         if (keys['ArrowLeft']) p2x -= 1;
         if (keys['ArrowRight']) p2x += 1;
 
-        const minZ2 = m === 'allies' ? 0.55 : -COURT_HALF_L - 0.35;
-        const maxZ2 = m === 'allies' ? COURT_HALF_L + 0.35 : -0.55;
+        const minZ2 = m === 'allies' ? 0.55 : -COURT_HALF_L - 0.45;
+        const maxZ2 = m === 'allies' ? COURT_HALF_L + 0.45 : -0.55;
         partnerMoved = moveActor(
           partnerActor,
           p2x,
           p2y,
           minZ2,
           maxZ2,
-          5.2,
+          5.4,
           delta,
           m === 'allies' ? 1 : -1,
         );
@@ -849,57 +980,65 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
             setWaitingToServe(false);
             playVolleyballWhistle();
             ball.x = partnerActor.x;
-            ball.y = 1.55;
+            ball.y = 1.62;
             ball.z = partnerActor.z + 0.35;
-            performHit(partnerActor, 'far', true, nearPrimary.x * 0.4, 3.2, 1.38, false);
-          } else if (partnerActor.y <= 0.02) {
-            partnerActor.vy = 5.45;
-            partnerActor.animAction = 'vb_jump';
-            partnerActor.animTimer = 0.42;
+            performHit(partnerActor, 'far', true, nearPrimary.x * 0.4, 3.2, 1.2, false, false, g);
+          } else if (phase === 'rally') {
+            const d2 = Math.hypot(ball.x - partnerActor.x, ball.z - partnerActor.z);
+            if (d2 <= 1.35 && ball.y <= 1.9 && partnerActor.y <= 0.04) {
+              partnerActor.swingTimer = 0.24;
+              partnerActor.animAction = 'vb_bump';
+              partnerActor.animTimer = 0.34;
+            } else if (partnerActor.y <= 0.02) {
+              partnerActor.vy = 5.75;
+              partnerActor.swingTimer = 0.36;
+              partnerActor.animAction = 'vb_jump';
+              partnerActor.animTimer = 0.44;
+            }
           }
         }
       } else {
-        // Smart AI for Partner (Ally in 2v2, Rival in 1v1, Rally Partner in Coop)
+        // Smart AI for Partner (Ally in 2v2, Challenging Rival in 1v1, Steady Rally Partner in Coop)
         if (m === 'allies') {
-          const ballOnNear = phase === 'rally' && (ball.z > -0.6 || ball.vz > 0);
+          const ballOnNear = phase === 'rally' && (ball.z > -0.4 || ball.vz > 0);
           const dSelf = Math.hypot(pred.x - nearPrimary.x, pred.z - nearPrimary.z);
           const dAlly = Math.hypot(pred.x - partnerActor.x, pred.z - partnerActor.z);
-          const allyShouldCover = ballOnNear && (dAlly + 0.25 < dSelf || ball.nearTouches === 1);
-          const tx = allyShouldCover ? pred.x : nearPrimary.x < 0 ? 1.45 : -1.45;
-          const tz = allyShouldCover ? THREE.MathUtils.clamp(pred.z, 0.8, 4.9) : 3.25;
-          partnerMoved = moveAiToward(partnerActor, tx, tz, 0.7, 5.0, 4.35, delta, Math.PI);
+          const allyShouldCover = ballOnNear && (dAlly + 0.3 < dSelf || ball.nearTouches === 1);
+          const tx = allyShouldCover ? pred.x : nearPrimary.x < 0 ? 1.5 : -1.5;
+          const tz = allyShouldCover ? THREE.MathUtils.clamp(pred.z, 0.8, 4.95) : 3.25;
+          partnerMoved = moveAiToward(partnerActor, tx, tz, 0.7, 5.1, 4.7, delta, Math.PI);
         } else {
-          const ballComingFar = phase === 'rally' && (ball.z < 0.8 || ball.vz < 0);
-          const tx = ballComingFar ? THREE.MathUtils.clamp(pred.x, -3.1, 3.1) : 0;
-          const tz = ballComingFar ? THREE.MathUtils.clamp(pred.z, -5.0, -0.8) : -3.2;
-          const aiSpeed = m === 'coop' ? 5.3 : 4.25;
-          partnerMoved = moveAiToward(partnerActor, tx, tz, -5.1, -0.7, aiSpeed, delta, 0);
+          const ballComingFar = phase === 'rally' && (ball.z < 0.7 || ball.vz < 0);
+          const tx = ballComingFar ? THREE.MathUtils.clamp(pred.x, -3.2, 3.2) : 0;
+          const tz = ballComingFar ? THREE.MathUtils.clamp(pred.z, -5.1, -0.75) : -3.15;
+          const aiSpeed = m === 'coop' ? diffCfg.coopSpeed : diffCfg.oppSpeed;
+          partnerMoved = moveAiToward(partnerActor, tx, tz, -5.2, -0.65, aiSpeed, delta, 0);
         }
       }
 
-      // Sunset Beach Bots AI (Active ONLY in 2v2 Allies Mode)
+      // Sunset Beach Bots AI (Active in 2v2 Allies Mode — coordinated 2-touch offense!)
       if (m === 'allies') {
-        const ballComingFar = phase === 'rally' && (ball.z < 0.6 || ball.vz < 0);
-        const leoCovers = ballComingFar && pred.x <= 0.25;
-        const mayaCovers = ballComingFar && pred.x > 0.25;
+        const ballComingFar = phase === 'rally' && (ball.z < 0.5 || ball.vz < 0);
+        const leoCovers = ballComingFar && (ball.farTouches === 0 ? pred.x <= 0.15 : pred.x <= 0.45);
+        const mayaCovers = ballComingFar && !leoCovers;
 
         leoMoved = moveAiToward(
           leoState,
-          leoCovers ? THREE.MathUtils.clamp(pred.x, -3.1, 1.2) : -1.35,
-          leoCovers ? THREE.MathUtils.clamp(pred.z, -5.0, -0.75) : -2.85,
-          -5.1,
-          -0.7,
-          3.95,
+          leoCovers ? THREE.MathUtils.clamp(pred.x, -3.15, 1.3) : -1.45,
+          leoCovers ? THREE.MathUtils.clamp(pred.z, -5.1, -0.7) : -2.65,
+          -5.2,
+          -0.65,
+          diffCfg.oppSpeed,
           delta,
           0,
         );
         mayaMoved = moveAiToward(
           mayaState,
-          mayaCovers ? THREE.MathUtils.clamp(pred.x, -1.2, 3.1) : 1.35,
-          mayaCovers ? THREE.MathUtils.clamp(pred.z, -5.0, -0.75) : -3.35,
-          -5.1,
-          -0.7,
-          3.95,
+          mayaCovers ? THREE.MathUtils.clamp(pred.x, -1.3, 3.15) : 1.45,
+          mayaCovers ? THREE.MathUtils.clamp(pred.z, -5.1, -0.7) : -3.25,
+          -5.2,
+          -0.65,
+          diffCfg.oppSpeed,
           delta,
           0,
         );
@@ -924,9 +1063,10 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
             phase = 'rally';
             setWaitingToServe(false);
             playVolleyballWhistle();
-            const targetX = (Math.random() - 0.5) * 3.8;
-            const targetZ = 2.6 + Math.random() * 1.6;
-            performHit(serverActor, 'far', false, targetX, targetZ, 1.48, false);
+            const openX = nearPrimary.x > 0 ? -1.9 - Math.random() * 0.8 : 1.9 + Math.random() * 0.8;
+            const targetZ = 2.1 + Math.random() * 2.4;
+            const serveT = THREE.MathUtils.lerp(diffCfg.oppFlightMax, diffCfg.oppFlightMin, 0.35);
+            performHit(serverActor, 'far', diffCfg.oppSpikeChance > 0.4, openX, targetZ, serveT, false, false, g);
           }
         }
       } else if (phase === 'point_pause') {
@@ -935,7 +1075,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
           setupServe(serveSide, false);
         }
       } else if (phase === 'rally') {
-        ball.vy -= GRAVITY * delta;
+        ball.vy -= g * delta;
         ball.x += ball.vx * delta;
         ball.y += ball.vy * delta;
         ball.z += ball.vz * delta;
@@ -943,88 +1083,150 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
         world.ballMesh.rotation.z += ball.spinZ * delta;
 
         // Net collision check
-        if (Math.abs(ball.z) < 0.2 && ball.y < NET_TOP_Y + 0.12 && ball.y > 0.9) {
+        if (Math.abs(ball.z) < 0.2 && ball.y < NET_TOP_Y + 0.12 && ball.y > 0.85) {
           ball.vz = -ball.vz * 0.42;
           ball.vx *= 0.6;
-          ball.vy = Math.min(ball.vy, 1.5);
+          ball.vy = Math.min(ball.vy, 1.4);
+          ball.isPower = false;
           ball.z = ball.z >= 0 ? 0.22 : -0.22;
           playVolleyballHit('soft');
         }
 
-        // Player Hit Checks (Near Court Actors)
         const checkPlayerHit = (
           actor: ActorState,
           side: 'near' | 'far',
           isHuman: boolean,
-          isPressedNow: boolean,
+          aimInputX: number,
+          aimInputY: number,
         ) => {
           if (actor.hitCooldown > 0) return false;
           const distXZ = Math.hypot(ball.x - actor.x, ball.z - actor.z);
-          const actorReachY = 1.42 + actor.y;
-          const isJumping = actor.y > 0.18 || actor.animAction === 'vb_jump';
+          const isJumping = actor.y > 0.16 || actor.animAction === 'vb_jump';
+          const isSwinging = actor.swingTimer > 0;
+          const reachXZ = isJumping ? 1.42 : isSwinging ? 1.38 : 1.1;
+          const reachMaxY = 1.45 + actor.y + (isJumping ? 1.2 : 0.55);
+
+          const humanTriggered = isSwinging || (autoBumpRef.current && ball.vy < 0 && ball.y <= 1.85);
           const canHit =
-            distXZ <= (isJumping ? 1.52 : 1.28) &&
-            ball.y >= 0.4 &&
-            ball.y <= actorReachY + (isJumping ? 1.25 : 0.65) &&
-            (isPressedNow ||
-              isJumping ||
-              !isHuman ||
-              (autoBumpRef.current && ball.vy < 0 && ball.y <= 1.85));
+            distXZ <= reachXZ &&
+            ball.y >= 0.35 &&
+            ball.y <= reachMaxY &&
+            (!isHuman || humanTriggered);
 
           if (!canHit) return false;
 
           const dirToNet = side === 'near' ? -1 : 1;
-          // In Allies 2v2: if AI Ally catches touch 1 cleanly, set it up nicely toward you!
+
+          // 1) In Allies 2v2: AI partner acts as true setter on Touch 1
           if (m === 'allies' && side === 'near' && !isHuman && ball.nearTouches === 0) {
             ball.nearTouches = 1;
             const setX = THREE.MathUtils.clamp(nearPrimary.x * 0.85, -2.3, 2.3);
-            const setZ = THREE.MathUtils.clamp(nearPrimary.z - 0.4, 1.1, 3.8);
-            performHit(actor, 'near', false, setX, setZ, 1.05, false, true);
-            setToastText('Nice set! Jump & Spike it over 🏐⚡');
+            const setZ = THREE.MathUtils.clamp(nearPrimary.z - 0.5, 1.0, 3.6);
+            performHit(actor, 'near', false, setX, setZ, 0.96, false, true, g);
+            setToastText('Ally Set! Jump & SMASH it into a corner ⚡🏐');
             return true;
           }
 
-          // Cross-court aim influenced by player lateral offset & jump-spike power
-          const isPowerSpike = isJumping || isPressedNow;
-          let targetX = THREE.MathUtils.clamp(
-            -actor.x * 0.55 + (Math.random() - 0.5) * 1.9,
-            -COURT_HALF_W + 0.55,
-            COURT_HALF_W - 0.55,
-          );
-          let targetZ = dirToNet * (2.65 + Math.random() * 1.95);
-          let flightTime = isPowerSpike ? 0.94 : 1.38;
-
-          if (m === 'coop') {
-            targetX = THREE.MathUtils.clamp((Math.random() - 0.5) * 2.4, -2.1, 2.1);
-            targetZ = dirToNet * (2.7 + Math.random() * 1.1);
-            flightTime = 1.46;
-          } else if (!isHuman && m === 'opponents') {
-            flightTime = 1.32;
+          // 2) Clutch Dive Save on low far-stretch ball -> pops high on own side!
+          const isDiveSave = isHuman && !isJumping && distXZ > 1.15 && ball.y < 1.25;
+          if (isDiveSave && m === 'allies' && ball.nearTouches === 0) {
+            ball.nearTouches = 1;
+            performHit(actor, 'near', false, 0, 2.35, 1.15, false, true, g);
+            setToastText('🤸 CLUTCH DIVE SAVE! Set up for partner!');
+            return true;
           }
 
-          performHit(actor, side, isPowerSpike, targetX, targetZ, flightTime, true);
+          // 3) Opponent Smart Targeting (Aims away from you + Drop Shots + Jump Spikes!)
+          if (!isHuman && m !== 'coop') {
+            // Bots can do a quick 2-touch set & spike on Hard / Pro!
+            if (m === 'allies' && side === 'far' && ball.farTouches === 0 && Math.random() < diffCfg.oppSpikeChance * 0.75) {
+              ball.farTouches = 1;
+              const partnerBot = actor === leoState ? mayaState : leoState;
+              performHit(actor, 'far', false, partnerBot.x * 0.7, -1.65, 0.85, false, true, g);
+              return true;
+            }
+
+            const oppSpike = Math.random() < diffCfg.oppSpikeChance && actor.z > -3.1;
+            if (oppSpike && actor.y <= 0.02) {
+              actor.vy = 4.6;
+            }
+            // Pick open side opposite nearPrimary (or mix corners)
+            const awaySide = nearPrimary.x >= 0 ? -1 : 1;
+            const cornerX = awaySide * (1.7 + Math.random() * 1.15);
+            // Drop shot if human camps deep, deep corner drive if human hugs net
+            const dropShot = nearPrimary.z > 3.55 && Math.random() < 0.45;
+            const oppTargetZ = dropShot ? 1.25 + Math.random() * 0.55 : 3.45 + Math.random() * 1.45;
+            const oppFlight = oppSpike
+              ? diffCfg.oppFlightMin + Math.random() * 0.14
+              : THREE.MathUtils.lerp(diffCfg.oppFlightMin, diffCfg.oppFlightMax, Math.random());
+
+            performHit(actor, side, oppSpike, cornerX, oppTargetZ, oppFlight, true, false, g);
+            return true;
+          }
+
+          // 4) Human / Coop Shot Aiming
+          const isPowerSmash = isJumping;
+          let targetX = THREE.MathUtils.clamp(
+            -actor.x * 0.45 + (Math.random() - 0.5) * 1.4,
+            -COURT_HALF_W + 0.45,
+            COURT_HALF_W - 0.45,
+          );
+          let targetZ = dirToNet * (2.6 + Math.random() * 1.75);
+          let flightTime = isPowerSmash ? 0.74 : 1.16;
+
+          if (isHuman) {
+            // Directional steering via WASD / Joystick!
+            if (Math.abs(aimInputX) > 0.18) {
+              targetX = THREE.MathUtils.clamp(
+                aimInputX * 2.95 + (Math.random() - 0.5) * 0.35,
+                -COURT_HALF_W + 0.25,
+                COURT_HALF_W - 0.25,
+              );
+            }
+            if (aimInputY < -0.2) {
+              // Forward drive deep to baseline
+              targetZ = dirToNet * (4.15 + Math.random() * 0.75);
+              flightTime = isPowerSmash ? 0.68 : 0.98;
+            } else if (aimInputY > 0.25) {
+              // Sneaky drop shot just behind the net
+              targetZ = dirToNet * (1.2 + Math.random() * 0.5);
+              flightTime = 0.94;
+            }
+          }
+
+          if (m === 'coop') {
+            targetX = isHuman && Math.abs(aimInputX) > 0.2
+              ? THREE.MathUtils.clamp(aimInputX * 2.3, -2.5, 2.5)
+              : THREE.MathUtils.clamp((Math.random() - 0.5) * 2.5, -2.3, 2.3);
+            targetZ = dirToNet * (2.45 + Math.random() * 1.5);
+            flightTime = isPowerSmash ? 0.98 : 1.24;
+          }
+
+          performHit(actor, side, isPowerSmash, targetX, targetZ, flightTime, true, false, g);
+          if (isPowerSmash) {
+            setToastText('⚡ POWER SMASH!');
+          } else if (isDiveSave) {
+            setToastText('🤸 CLUTCH SAVE!');
+          }
           return true;
         };
 
         // Check human primary near player
-        const nearHit = checkPlayerHit(nearPrimary, 'near', true, p1Pressed);
+        const nearHit = checkPlayerHit(nearPrimary, 'near', true, p1x, p1y);
 
         if (!nearHit) {
           if (m === 'allies') {
-            // Check AI or 2P ally on near side
             if (ball.z > -0.15) {
-              checkPlayerHit(partnerActor, 'near', twoPlayerRef.current, p2Pressed);
+              checkPlayerHit(partnerActor, 'near', twoPlayerRef.current, p2x, p2y);
             }
-            // Check Sunset Bots on far side
             if (ball.z < 0.15) {
-              if (!checkPlayerHit(leoState, 'far', false, false)) {
-                checkPlayerHit(mayaState, 'far', false, false);
+              if (!checkPlayerHit(leoState, 'far', false, 0, 0)) {
+                checkPlayerHit(mayaState, 'far', false, 0, 0);
               }
             }
           } else {
-            // Check far player (Harshit or Khushi)
             if (ball.z < 0.25) {
-              checkPlayerHit(partnerActor, 'far', twoPlayerRef.current, p2Pressed);
+              checkPlayerHit(partnerActor, 'far', twoPlayerRef.current, p2x, -p2y);
             }
           }
         }
@@ -1032,6 +1234,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
         // Ground Bounce / Point Detection
         if (ball.y <= BALL_RADIUS) {
           ball.y = BALL_RADIUS;
+          ball.isPower = false;
           const landedNear = ball.z >= 0;
           const inBounds =
             Math.abs(ball.x) <= COURT_HALF_W + 0.22 && Math.abs(ball.z) <= COURT_HALF_L + 0.22;
@@ -1039,7 +1242,6 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
           if (m === 'coop') {
             awardPoint(landedNear ? 'far' : 'near', 'Ball touched the sand!');
           } else if (!inBounds) {
-            // Last toucher hit out of bounds!
             const winner = ball.lastTouchSide === 'near' ? 'far' : 'near';
             awardPoint(
               winner,
@@ -1051,11 +1253,11 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
               winner,
               winner === 'near'
                 ? m === 'allies'
-                  ? 'Awesome team point for Harshit & Khushi! 💛🏐'
-                  : 'Clean winner! Point scored 💖🔥'
+                  ? '🎯 Clean winner! Harshit & Khushi point 💛🏐'
+                  : '🎯 Clean winner! Point scored 💖🔥'
                 : m === 'allies'
-                  ? 'Sunny Bots scored that point! Get the next one 💪'
-                  : 'Nice point across the net! 🏐',
+                  ? 'Sunny Bots placed that well! Hustle for the next point 💪'
+                  : 'Tough shot across the net! 🏐',
             );
           }
         }
@@ -1120,8 +1322,31 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
       }
       controls.update();
 
+      // Update Power Smash comet trail
+      for (let i = TRAIL_COUNT - 1; i > 0; i--) {
+        trailHistory[i].x = trailHistory[i - 1].x;
+        trailHistory[i].y = trailHistory[i - 1].y;
+        trailHistory[i].z = trailHistory[i - 1].z;
+      }
+      trailHistory[0].x = ball.x;
+      trailHistory[0].y = ball.y;
+      trailHistory[0].z = ball.z;
+      for (let i = 0; i < TRAIL_COUNT; i++) {
+        const tm = trailMeshes[i];
+        tm.visible = phase === 'rally' && ball.isPower;
+        if (tm.visible) {
+          tm.position.set(trailHistory[i].x, trailHistory[i].y, trailHistory[i].z);
+          tm.scale.setScalar(1 - i * 0.13);
+        }
+      }
+
       const showRing = phase === 'rally';
-      world.update(delta, elapsed, ball.x, ball.y, ball.z, pred.x, pred.z, showRing);
+      const inHitZone =
+        phase === 'rally' &&
+        ball.z > -0.2 &&
+        Math.hypot(ball.x - nearPrimary.x, ball.z - nearPrimary.z) <= 1.38 &&
+        ball.y <= 2.35;
+      world.update(delta, elapsed, ball.x, ball.y, ball.z, pred.x, pred.z, showRing, inHitZone);
       renderer.render(scene, camera);
 
       if (isSoftwareGl) afterDraw(tick);
@@ -1373,7 +1598,7 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
         />
       </div>
 
-      {/* Bottom-Right Tactile Serve / Jump-Spike Button */}
+      {/* Bottom-Right Tactile Serve / Bump / Jump-Smash Button */}
       <button
         type="button"
         onPointerDown={() => {
@@ -1384,8 +1609,8 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
         <span className="text-xl leading-none" aria-hidden="true">
           🏐
         </span>
-        <span className="mt-1 text-[11px] font-semibold tracking-wide">
-          {waitingToServe ? 'SERVE' : 'SPIKE'}
+        <span className="mt-1 text-[10px] font-semibold tracking-wide">
+          {waitingToServe ? 'SERVE' : 'HIT / SMASH'}
         </span>
       </button>
 
@@ -1490,7 +1715,34 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
               <span>{twoPlayer ? '2P Keys (WASD / Arrows)' : '1P + AI'}</span>
             </button>
 
-            {/* Auto-Bump Assist */}
+            {/* Difficulty Selector: Chill -> Hard -> Pro */}
+            <button
+              type="button"
+              onClick={() => {
+                const order: VolleyballDifficulty[] = ['chill', 'hard', 'pro'];
+                const nextDiff = order[(order.indexOf(difficulty) + 1) % order.length];
+                setDifficulty(nextDiff);
+                difficultyRef.current = nextDiff;
+                setToastText(
+                  nextDiff === 'pro'
+                    ? 'Pro Mode ⚡ — Lightning rallies, jump-spikes & corner aces!'
+                    : nextDiff === 'hard'
+                      ? 'Hard Mode 🔥 — Smart opponents, fast arcs & drop shots!'
+                      : 'Chill Mode ☀️ — Relaxed pace for cozy rallies',
+                );
+              }}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                difficulty === 'pro'
+                  ? 'border-[#E05A6D]/70 bg-[#2E141D] text-[#FFD3DB]'
+                  : difficulty === 'hard'
+                    ? 'border-[#D48C3B]/70 bg-[#2C1E14] text-[#FADBA8]'
+                    : 'border-[#453134] bg-[#211720] text-[#DCEAD8]'
+              }`}
+            >
+              <span>Level: {DIFFICULTY_CFG[difficulty].label}</span>
+            </button>
+
+            {/* Manual Timing vs Auto-Assist */}
             <button
               type="button"
               onClick={() => {
@@ -1498,18 +1750,18 @@ export function VolleyballPage({ activeRole, onChangeRole, onBack }: VolleyballP
                 setAutoBump(next);
                 setToastText(
                   next
-                    ? 'Auto-Pass ON — step into the gold ring or press Spike!'
-                    : 'Manual Hit ON — press Space/Spike at the right moment!',
+                    ? 'Assist ON — character bumps automatically when close'
+                    : 'Manual Timing 🎯 — press Space / Hit when the ring flashes green!',
                 );
               }}
               className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs whitespace-nowrap cursor-pointer ${
-                autoBump
-                  ? 'border-[#542D3D] bg-[#26141D] text-[#F4D9DF]'
+                !autoBump
+                  ? 'border-[#4EF09C]/50 bg-[#14261E] text-[#C8FCE0]'
                   : 'border-[#453134] bg-[#211720] text-[#C8C0CC]'
               }`}
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{autoBump ? 'Auto-Bump On' : 'Manual Hit'}</span>
+              <span>{autoBump ? 'Assist On' : 'Manual Hit 🎯'}</span>
             </button>
 
             {/* Music Toggle */}
