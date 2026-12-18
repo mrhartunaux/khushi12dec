@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
-import { Flame, Sun, Sparkles, Volleyball } from 'lucide-react';
+import { Flame, Home, Sun, Sparkles, Volleyball } from 'lucide-react';
 
-export type TourDestination = 'park' | 'dinner' | 'volleyball';
+export type TourDestination = 'park' | 'dinner' | 'volleyball' | 'home';
 
 interface TourSectionProps {
   onSelectDestination: (destination: TourDestination) => void;
@@ -30,13 +30,13 @@ export function TourSection({ onSelectDestination }: TourSectionProps) {
               Pick Our Date World Together ✨
             </h2>
             <p className="mt-1 text-xs sm:text-sm text-[#A49BA7]">
-              Step into a 3D space made just for Harshit &amp; Khushi — walk, dine, play volleyball &amp; celebrate.
+              Step into a 3D space made just for Harshit &amp; Khushi — walk, dine, play volleyball &amp; tour home.
             </p>
           </div>
           <Sparkles className="h-5 w-5 shrink-0 text-[#D4AF37] mt-1" aria-hidden="true" />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Option 1: Sunny Park Walk */}
           <button
             type="button"
@@ -126,6 +126,37 @@ export function TourSection({ onSelectDestination }: TourSectionProps) {
 
             <div className="inline-flex items-center justify-between rounded-lg bg-[#2E74AE] px-3.5 py-2 text-xs font-medium text-[#FAF6EE] group-hover:bg-[#3A87C7] transition-colors">
               <span>Play Volleyball</span>
+              <span aria-hidden="true">→</span>
+            </div>
+          </button>
+
+          {/* Option 4: Our Villa 3D Home Tour */}
+          <button
+            type="button"
+            onClick={() => onSelectDestination('home')}
+            className="group text-left rounded-xl border border-[#3E3224] bg-[#1B1612] p-4 sm:p-5 hover:border-[#F4B45A]/65 hover:bg-[#251E17] transition-all cursor-pointer flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#C98A3A]/20 text-[#F6C478]">
+                  <Home className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <span className="text-[11px] font-medium tracking-wide text-[#F4B45A]">
+                  OUR VILLA · HOME
+                </span>
+              </div>
+              <div>
+                <h3 className="font-serif text-xl font-medium text-[#FAF6EE]">
+                  Home Tour 🏡
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#B5ACB8]">
+                  Explore all 6 ground rooms (including Khushi&apos;s &amp; Harshit&apos;s rooms), central lobby, stairs to 2nd floor &amp; rooftop — solo or together.
+                </p>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center justify-between rounded-lg bg-[#C98A3A] px-3.5 py-2 text-xs font-medium text-[#18120B] group-hover:bg-[#DB9A46] transition-colors">
+              <span>Enter Our Villa</span>
               <span aria-hidden="true">→</span>
             </div>
           </button>

@@ -613,6 +613,7 @@ export function animateCharacterRig(
   const targetFaceTex = isKissing
     ? rig.faceTextures.kiss
     : action === 'hug' ||
+        action === 'sleep' ||
         (action === 'flower' && !isHarshit) ||
         action === 'cheers' ||
         (action === 'feed' && !isHarshit) ||
@@ -734,6 +735,52 @@ export function animateCharacterRig(
     rig.headGroup.rotation.x = THREE.MathUtils.lerp(rig.headGroup.rotation.x, 0.04, 0.18);
     rig.headGroup.rotation.y = Math.sin(elapsed * 0.85) * 0.14;
     rig.headGroup.rotation.z = THREE.MathUtils.lerp(rig.headGroup.rotation.z, 0, 0.18);
+  } else if (action === 'sleep') {
+    // Cozy side-by-side sleeping pose on mattress: reclined flat (-90deg), faces up/slightly toward partner, gentle breathing
+    const breath = Math.sin(elapsed * 1.55) * 0.008;
+    rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, 0.2 + breath, 0.22);
+    rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(rig.bodyPivot.rotation.x, -Math.PI * 0.5, 0.22);
+    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(
+      rig.bodyPivot.rotation.z,
+      isHarshit ? -0.18 : 0.18,
+      0.18,
+    );
+    rig.leftLeg.rotation.x = THREE.MathUtils.lerp(rig.leftLeg.rotation.x, -0.06, 0.18);
+    rig.rightLeg.rotation.x = THREE.MathUtils.lerp(rig.rightLeg.rotation.x, -0.12, 0.18);
+    rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, 0.14, 0.18);
+    rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, 0.22, 0.18);
+    // Inner arm reaches warmly toward partner; outer arm rests peacefully by side
+    rig.leftArm.rotation.x = THREE.MathUtils.lerp(
+      rig.leftArm.rotation.x,
+      isHarshit ? -0.15 : -0.58,
+      0.18,
+    );
+    rig.rightArm.rotation.x = THREE.MathUtils.lerp(
+      rig.rightArm.rotation.x,
+      isHarshit ? -0.58 : -0.15,
+      0.18,
+    );
+    rig.leftArm.rotation.z = THREE.MathUtils.lerp(
+      rig.leftArm.rotation.z,
+      isHarshit ? -0.14 : 0.36,
+      0.18,
+    );
+    rig.rightArm.rotation.z = THREE.MathUtils.lerp(
+      rig.rightArm.rotation.z,
+      isHarshit ? -0.36 : 0.14,
+      0.18,
+    );
+    rig.headGroup.rotation.x = THREE.MathUtils.lerp(rig.headGroup.rotation.x, 0.12, 0.18);
+    rig.headGroup.rotation.y = THREE.MathUtils.lerp(
+      rig.headGroup.rotation.y,
+      isHarshit ? 0.28 : -0.28,
+      0.18,
+    );
+    rig.headGroup.rotation.z = THREE.MathUtils.lerp(
+      rig.headGroup.rotation.z,
+      isHarshit ? -0.12 : 0.12,
+      0.18,
+    );
   } else if (action === 'dine' || action === 'cheers' || action === 'holdhands' || action === 'feed') {
     // Seated Candlelight Dinner poses across the table (legs tucked neatly beneath tabletop)
     rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, -0.19, 0.22);

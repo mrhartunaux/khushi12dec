@@ -424,3 +424,80 @@ export function playVolleyballWhistle() {
   }
 }
 
+export function playDoorbellChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const tones = [
+      { freq: 659.25, time: 0, dur: 0.7 },
+      { freq: 523.25, time: 0.24, dur: 1.0 },
+    ];
+    for (const t of tones) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(t.freq, now + t.time);
+      gain.gain.setValueAtTime(0.0001, now + t.time);
+      gain.gain.linearRampToValueAtTime(0.11, now + t.time + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + t.time + t.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + t.time);
+      osc.stop(now + t.time + t.dur + 0.05);
+    }
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1600);
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+export function playAcousticChord() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    // Romantic Dmaj9 acoustic arpeggio strum
+    const notes = [146.83, 220.0, 293.66, 369.99, 440.0, 659.25];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      const start = now + i * 0.055;
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2200, start);
+      filter.frequency.exponentialRampToValueAtTime(620, start + 1.4);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.075, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.6);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 1.65);
+    });
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 2200);
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+
